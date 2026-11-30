@@ -524,6 +524,7 @@ function setConversationMode(mode) {
       try { voiceRecognition.stop(); } catch { /* recognition may already be stopped */ }
       voiceRecognition = null;
     }
+    if (voiceRecorder?.state === "recording") stopVoiceRecognition();
     $("voice-orb").classList.remove("listening");
     $("voice-mic-button").textContent = "🎙";
     $("voice-stop-button").disabled = true;
@@ -593,7 +594,7 @@ async function startRecordedVoice() {
       $("voice-status-text").textContent = "Нажми на микрофон и попробуй ещё раз.";
       return;
     }
-    if (blob.size > 8 * 1024 * 1024) {
+    if (blob.size > 3 * 1024 * 1024) {
       $("voice-status-title").textContent = "Запись слишком длинная";
       $("voice-status-text").textContent = "Сократи голосовое сообщение и попробуй ещё раз.";
       return;
@@ -665,6 +666,7 @@ function showView(view) {
       try { voiceRecognition.stop(); } catch { /* already stopped */ }
       voiceRecognition = null;
     }
+    if (voiceRecorder?.state === "recording") stopVoiceRecognition();
     if ("speechSynthesis" in window) window.speechSynthesis.cancel();
   }
   state.currentView = view;
