@@ -75,13 +75,11 @@ export default async function handler(req, res) {
         return res.status(400).json({ error: "Некорректный идентификатор записи." });
       }
       await supabaseUserRequest(
-        "family_memory_candidates?id=eq." + encodeURIComponent(id) +
-          "&user_id=eq." + encodeURIComponent(user.id),
+        "rpc/reject_family_memory_candidate",
         token,
         {
-          method: "PATCH",
-          headers: { Prefer: "return=minimal" },
-          body: JSON.stringify({ status: "rejected" })
+          method: "POST",
+          body: JSON.stringify({ p_candidate_id: id })
         }
       );
       return res.status(200).json({ ok: true });
