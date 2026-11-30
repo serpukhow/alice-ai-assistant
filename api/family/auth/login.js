@@ -58,7 +58,10 @@ async function adminListUserByPhone(url, phone) {
     }
 
     const users = Array.isArray(payload.users) ? payload.users : [];
-    const match = users.find(user => user.phone === phone);
+    const match = users.find(user => {
+      try { return user.phone && normalizePhone(user.phone) === phone; }
+      catch { return false; }
+    });
     if (match) return match;
     if (users.length < pageSize) return null;
   }
@@ -101,7 +104,7 @@ async function updatePhoneUser(url, user, phone, sharedPassword) {
   return payload.user || payload;
 }
 
-async function createOrReusePhoneUser(url, phone, sharedPassword) {
+async function createOrReusePhoneUser(url, phone, sharedPassword, expectedAuthUserId) {
   const existing = await adminListUserByPhone(url, phone);
   if (existing?.id) {
     return updatePhoneUser(url, existing, phone, sharedPassword);
@@ -205,7 +208,7 @@ export default async function handler(req, res) {
     }
 
     const allowlist = allowlistRows[0];
-    const user = await createOrReusePhoneUser(url, phone, sharedPassword);
+    const user = await createOrReusePhoneUser(url, phone, sharedPassword, allowlist.auth_user_id);
     const authUserId = user.id;
 
     if (allowlist.auth_user_id && allowlist.auth_user_id !== authUserId) {
