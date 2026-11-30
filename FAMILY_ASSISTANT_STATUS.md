@@ -13,10 +13,11 @@
 ## Последний успешный Preview-деплой
 
 - Vercel project: `alice-ai-assistant-1c7l`
-- Deployment ID: `dpl_6E8ZD1XpvqWwpsshk1y4zavhS6ZW`
+- Последний подтверждённый deployment ID: `dpl_73K3neGq1E4PkCKHWhv2bK7HAGve`
 - State: READY
 - Branch: `family-assistant-preview`
-- Commit: `9de565597e35b7a2fa4263ccd4bbcc6d547dba2e`
+- Deployed commit: `151e4ca2927d5304890b040b89851575222b03d9`
+- Ветка после дополнительных изменений: `f9eee12b84873048450ce9fb056369a5bab49c9f` (включает тёмный внешний фон и увеличенный центрированный герб; этот HEAD ещё не подтверждён отдельным Preview deployment).
 - Preview alias: https://alice-ai-assistant-1c7l-git-family-assistant-preview-serp6.vercel.app
 - App route: https://alice-ai-assistant-1c7l-git-family-assistant-preview-serp6.vercel.app/family/
 
@@ -24,7 +25,7 @@
 
 - Пользователь успешно выполнил SQL-миграцию в Supabase: `Success. No rows returned`.
 - Синтаксис двух SQL helper-функций исправлен в коммите `a45f41afbdceb214c0dd5174bac80aaa1cc69621`.
-- Preview заново собран и получил статус READY после обновления документации.
+- Последний подтверждённый Preview deployment имеет статус READY на commit `151e4ca`. Последующие UI/CSS и SQL/docs изменения сохранены в ветке, но отдельный deployment для текущего HEAD пока не подтверждён.
 - Следующий ручной шаг: добавить `SUPABASE_PUBLISHABLE_KEY` только в Preview для ветки `family-assistant-preview`, затем добавить Preview URL в Supabase Auth Redirect URLs.
 
 ## Проверено в Vercel
@@ -90,7 +91,7 @@
 
 ## Следующая работа
 
-1. Дождаться применения migration и настройки публичного ключа.
+1. Выполнить вторую миграцию телефонного allowlist, внести четыре номера и проверить ключи/Phone SMS provider.
 2. Проверить SQL/RLS и все API пути с двумя разными учётными записями.
 3. Проверить браузерное поведение PWA на Android и ПК.
 4. Улучшить список диалогов, управление пользователями и память на основании реального тестирования.
@@ -104,3 +105,9 @@
 - Внешний фон приложения изменён на почти чёрный графитово-синий; рабочая область остаётся светлой.
 - Для Preview отключена Vercel Feedback Toolbar через настройку проекта `enablePreviewFeedback=false`.
 - Основной Production toolbar и Production deployment этим изменением не затрагивались.
+
+
+## Последнее ограничение Vercel
+
+- Настройка Preview Feedback Toolbar выключена через `enablePreviewFeedback=false`.
+- Попытка создать новый Preview deployment через API вернула лимит бесплатного API-деплоя: более 100 запросов за сутки. Поэтому текущий опубликованный Preview может ещё показывать предыдущие CSS-стили; изменения уже сохранены в GitHub branch.
