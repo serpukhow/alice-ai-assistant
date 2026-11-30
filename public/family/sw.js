@@ -1,11 +1,13 @@
-const CACHE_NAME = "family-assistant-shell-v1";
+const CACHE_NAME = "family-assistant-shell-v2";
 const APP_SHELL = [
   "/family/",
   "/family/index.html",
   "/family/styles.css",
   "/family/app.js",
   "/family/manifest.webmanifest",
-  "/family/icon.svg"
+  "/family/icon.svg",
+  "/family/icon-180.png",
+  "/family/icon-192.png"
 ];
 
 self.addEventListener("install", event => {
