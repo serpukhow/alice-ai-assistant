@@ -5,7 +5,11 @@
 create table if not exists public.family_phone_allowlist (
   slot smallint primary key check (slot between 1 and 4),
   phone_e164 text not null unique
-    check (phone_e164 ~ '^\\+[1-9][0-9]{7,14}$'),
+    check (
+      phone_e164 like '+%'
+      and char_length(phone_e164) between 9 and 16
+      and substring(phone_e164 from 2) ~ '^[1-9][0-9]{7,14}$'
+    ),
   member_label text,
   auth_user_id uuid unique references auth.users(id) on delete set null,
   created_at timestamptz not null default now()
