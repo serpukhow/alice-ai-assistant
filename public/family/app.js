@@ -421,16 +421,24 @@ function labelForAgent(mode) {
   })[mode] || "Семейный помощник";
 }
 
-$("chat-form").addEventListener("submit", async event => {
-  event.preventDefault();
+function speakAnswer(text) {
+  if (!("speechSynthesis" in window) || !text) return;
+  window.speechSynthesis.cancel();
+  const utterance = new SpeechSynthesisUtterance(text);
+  utterance.lang = "ru-RU";
+  utterance.rate = 1;
+  window.speechSynthesis.speak(utterance);
+}
+
+async function sendChatMessage(rawMessage) {
   if (state.busy) return;
-  const input = $("chat-input");
-  const message = input.value.trim();
+  const message = String(rawMessage || "").trim();
   if (!message) return;
 
   state.busy = true;
   $("send-button").disabled = true;
-  input.value = "";
+  $("voice-mic-button").disabled = true;
+  if ($("voice-status-title")) $("voice-status-title").textContent = "Готовлю ответ…";
   addMessage("user", message);
   const typing = addMessage("assistant", "Думаю…", "Помощник");
   typing.classList.add("typing");
@@ -450,18 +458,123 @@ $("chat-form").addEventListener("submit", async event => {
     addMessage("assistant", data.answer, data.agent?.label || "Помощник");
     $("chat-agent-label").textContent = data.agent?.label || "Семейный помощник";
     $("last-provider").textContent = "Ответ: " + data.provider;
+    if (state.conversationMode === "voice") speakAnswer(data.answer);
+    if ($("voice-status-title")) $("voice-status-title").textContent = "Ответ готов";
+    if ($("voice-status-text")) $("voice-status-text").textContent = "Можешь задать следующий вопрос.";
     await loadConversationList();
-    if (data.memoryExtractionScheduled) {
-      // Extraction runs in the background. The Memory tab will show new records after reload.
-      console.info("Automatic memory review scheduled.");
-    }
+    if (data.memoryExtractionScheduled) console.info("Automatic memory review scheduled.");
   } catch (error) {
     typing.remove();
     addMessage("assistant", error.message || "Не удалось получить ответ.", "Система");
+    if ($("voice-status-title")) $("voice-status-title").textContent = "Не получилось ответить";
+    if ($("voice-status-text")) $("voice-status-text").textContent = error.message || "Попробуй ещё раз.";
   } finally {
     state.busy = false;
     $("send-button").disabled = false;
-    input.focus();
+    $("voice-mic-button").disabled = false;
+    if (state.conversationMode !== "voice") $("chat-input").focus();
+  }
+}
+
+$("chat-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const input = $("chat-input");
+  const message = input.value.trim();
+  if (!message || state.busy) return;
+  input.value = "";
+  input.style.height = "auto";
+  await sendChatMessage(message);
+});
+
+state.conversationMode = "text";
+let voiceRecognition = null;
+let voiceFinalText = "";
+
+function setConversationMode(mode) {
+  state.conversationMode = mode;
+  const voice = mode === "voice";
+  $("text-mode-button").classList.toggle("active", !voice);
+  $("voice-mode-button").classList.toggle("active", voice);
+  $("text-mode-button").setAttribute("aria-pressed", String(!voice));
+  $("voice-mode-button").setAttribute("aria-pressed", String(voice));
+  $("voice-panel").classList.toggle("hidden", !voice);
+  $("chat-form").classList.toggle("voice-active", voice);
+  if (!voice) {
+    stopVoiceRecognition();
+    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+  } else {
+    $("voice-status-title").textContent = "Голосовой режим";
+    $("voice-status-text").textContent = "Нажми на микрофон и задай вопрос голосом.";
+  }
+}
+
+function stopVoiceRecognition() {
+  if (voiceRecognition) {
+    try { voiceRecognition.stop(); } catch { /* recognition may already be stopped */ }
+  }
+  $("voice-orb").classList.remove("listening");
+  $("voice-mic-button").textContent = "🎙";
+  $("voice-stop-button").disabled = true;
+}
+
+$("text-mode-button").addEventListener("click", () => setConversationMode("text"));
+$("voice-mode-button").addEventListener("click", () => setConversationMode("voice"));
+$("voice-stop-button").addEventListener("click", stopVoiceRecognition);
+
+$("voice-mic-button").addEventListener("click", () => {
+  const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!Recognition) {
+    $("voice-status-title").textContent = "Голосовой ввод недоступен";
+    $("voice-status-text").textContent = "Этот браузер не поддерживает распознавание речи. Можно воспользоваться микрофоном на клавиатуре или переключиться на текст.";
+    $("voice-support-note").textContent = "Озвучивание ответов работает отдельно, если браузер поддерживает синтез речи.";
+    return;
+  }
+  if (state.busy) return;
+  if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+  voiceFinalText = "";
+  voiceRecognition = new Recognition();
+  voiceRecognition.lang = "ru-RU";
+  voiceRecognition.interimResults = true;
+  voiceRecognition.continuous = false;
+  voiceRecognition.onstart = () => {
+    $("voice-orb").classList.add("listening");
+    $("voice-mic-button").textContent = "●";
+    $("voice-stop-button").disabled = false;
+    $("voice-status-title").textContent = "Слушаю…";
+    $("voice-status-text").textContent = "Говори, я распознаю речь.";
+  };
+  voiceRecognition.onresult = event => {
+    let interim = "";
+    for (let i = event.resultIndex; i < event.results.length; i += 1) {
+      const phrase = event.results[i][0].transcript;
+      if (event.results[i].isFinal) voiceFinalText += phrase + " ";
+      else interim += phrase;
+    }
+    $("voice-status-text").textContent = (voiceFinalText + interim).trim() || "Слушаю…";
+  };
+  voiceRecognition.onerror = event => {
+    $("voice-status-title").textContent = "Не удалось распознать речь";
+    $("voice-status-text").textContent = event.error === "not-allowed"
+      ? "Разреши доступ к микрофону в настройках браузера."
+      : "Попробуй ещё раз или воспользуйся диктовкой клавиатуры.";
+  };
+  voiceRecognition.onend = async () => {
+    const message = voiceFinalText.trim();
+    stopVoiceRecognition();
+    voiceRecognition = null;
+    if (message) {
+      $("voice-status-title").textContent = "Обрабатываю вопрос…";
+      $("voice-status-text").textContent = message;
+      await sendChatMessage(message);
+    } else if ($("voice-status-title").textContent === "Слушаю…") {
+      $("voice-status-title").textContent = "Не расслышал";
+      $("voice-status-text").textContent = "Нажми на микрофон и попробуй ещё раз.";
+    }
+  };
+  try { voiceRecognition.start(); }
+  catch {
+    $("voice-status-title").textContent = "Микрофон не запустился";
+    $("voice-status-text").textContent = "Проверь разрешение на микрофон и попробуй ещё раз.";
   }
 });
 
