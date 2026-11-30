@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f5f7fb">
+  <meta name="description" content="Личный семейный помощник с приватными профилями и общей памятью семьи.">
+  <title>Семейный помощник</title>
+  <link rel="manifest" href="/family/manifest.webmanifest">
+  <link rel="stylesheet" href="/family/styles.css">
+  <link rel="icon" href="/family/icon.svg" type="image/svg+xml">
+</head>
+<body>
+  <div class="app-shell">
+    <section id="auth-view" class="auth-view">
+      <div class="auth-card">
+        <div class="brand-mark">С</div>
+        <p class="eyebrow">ВАША СЕМЕЙНАЯ СРЕДА</p>
+        <h1>Семейный помощник</h1>
+        <p class="muted">Общайтесь, учитесь и сохраняйте важное. У каждого — своя приватная история.</p>
+        <div class="auth-tabs" role="tablist" aria-label="Вход или регистрация">
+          <button class="auth-tab active" id="login-tab" type="button">Войти</button>
+          <button class="auth-tab" id="signup-tab" type="button">Создать аккаунт</button>
+        </div>
+        <form id="auth-form" class="stack">
+          <label for="auth-email">Электронная почта</label>
+          <input id="auth-email" type="email" autocomplete="email" required placeholder="name@example.com">
+          <label for="auth-password">Пароль</label>
+          <input id="auth-password" type="password" autocomplete="current-password" minlength="8" required placeholder="Не менее 8 символов">
+          <button class="primary-btn" id="auth-submit" type="submit">Войти</button>
+        </form>
+        <p id="auth-message" class="form-message" aria-live="polite"></p>
+        <p class="tiny muted">Тестовая версия. Для регистрации может потребоваться подтверждение почты.</p>
+      </div>
+    </section>
+
+    <section id="setup-view" class="setup-view hidden">
+      <div class="setup-card">
+        <div class="brand-mark">С</div>
+        <p class="eyebrow">ПЕРВЫЙ ШАГ</p>
+        <h1>Подключим семью</h1>
+        <p class="muted">Создай семейное пространство или присоединись по приглашению. Личные диалоги останутся доступными только их владельцам.</p>
+        <div class="setup-grid">
+          <form id="create-family-form" class="setup-option stack">
+            <h2>Создать семью</h2>
+            <label for="family-name">Название семьи</label>
+            <input id="family-name" required maxlength="80" placeholder="Например, Наша семья">
+            <label for="create-display-name">Как к тебе обращаться</label>
+            <input id="create-display-name" required maxlength="60" placeholder="Твоё имя">
+            <button class="primary-btn" type="submit">Создать пространство</button>
+          </form>
+          <form id="join-family-form" class="setup-option stack">
+            <h2>Войти по приглашению</h2>
+            <label for="invite-code">Код приглашения</label>
+            <input id="invite-code" required maxlength="20" autocapitalize="characters" placeholder="12 символов">
+            <label for="join-display-name">Как к тебе обращаться</label>
+            <input id="join-display-name" required maxlength="60" placeholder="Твоё имя">
+            <button class="secondary-btn" type="submit">Присоединиться</button>
+          </form>
+        </div>
+        <p id="setup-message" class="form-message" aria-live="polite"></p>
+        <button id="setup-signout" class="text-btn" type="button">Выйти из аккаунта</button>
+      </div>
+    </section>
+
+    <section id="workspace-view" class="workspace hidden">
+      <aside class="sidebar">
+        <div class="side-brand">
+          <div class="brand-mark small">С</div>
+          <div><strong>Семейный помощник</strong><span>личное пространство</span></div>
+        </div>
+        <div class="profile-chip">
+          <div class="avatar" id="profile-avatar">С</div>
+          <div class="profile-meta"><strong id="profile-name">Профиль</strong><span id="profile-role">Участник семьи</span></div>
+        </div>
+        <nav class="main-nav" aria-label="Основная навигация">
+          <button class="nav-item active" data-view="chat" type="button"><span>◌</span> Общение</button>
+          <button class="nav-item" data-view="memory" type="button"><span>✧</span> Моя память</button>
+          <button class="nav-item" data-view="family" type="button"><span>⌂</span> Семья</button>
+        </nav>
+        <div class="conversation-heading">
+          <span>МОИ ДИАЛОГИ</span>
+          <button id="new-chat" class="icon-btn" type="button" aria-label="Новый диалог" title="Новый диалог">＋</button>
+        </div>
+        <div id="conversation-list" class="conversation-list"></div>
+        <div class="sidebar-bottom">
+          <div class="provider-status"><span class="status-dot"></span><span id="provider-label">Тестовый режим</span></div>
+          <button id="signout-button" class="text-btn" type="button">Выйти</button>
+        </div>
+      </aside>
+
+      <main class="main-panel">
+        <header class="topbar">
+          <div>
+            <p class="eyebrow" id="view-eyebrow">ВАШ ЛИЧНЫЙ ПОМОЩНИК</p>
+            <h1 id="view-title">Общение</h1>
+          </div>
+          <div class="topbar-right">
+            <span class="privacy-pill"><span>●</span> Приватный профиль</span>
+            <button id="mobile-menu" class="icon-btn mobile-only" type="button" aria-label="Открыть меню">☰</button>
+          </div>
+        </header>
+
+        <section id="chat-view" class="content-view chat-view">
+          <div class="chat-toolbar">
+            <div class="mode-control">
+              <label for="agent-mode">Режим</label>
+              <select id="agent-mode">
+                <option value="auto">Автоматически</option>
+                <option value="general">Общение</option>
+                <option value="tutor">Помощь с учёбой</option>
+                <option value="planner">Планирование</option>
+              </select>
+            </div>
+            <span id="chat-agent-label" class="agent-label">Семейный помощник</span>
+          </div>
+          <div id="chat-messages" class="chat-messages" aria-live="polite">
+            <div class="welcome-card" id="welcome-card">
+              <div class="welcome-icon">✦</div>
+              <h2>Рад тебя видеть</h2>
+              <p>Можно просто поговорить, задать вопрос или вместе разобраться с уроками.</p>
+              <div class="suggestions">
+                <button type="button" data-prompt="Давай просто познакомимся и немного поболтаем.">Познакомиться</button>
+                <button type="button" data-prompt="Помоги мне разобраться с домашним заданием.">Помощь с уроками</button>
+                <button type="button" data-prompt="Помоги составить план на неделю.">Составить план</button>
+              </div>
+            </div>
+          </div>
+          <form id="chat-form" class="composer">
+            <textarea id="chat-input" rows="1" maxlength="6000" placeholder="Напиши сообщение..." aria-label="Сообщение"></textarea>
+            <div class="composer-bottom">
+              <span>Личные разговоры видишь только ты</span>
+              <button id="send-button" class="send-btn" type="submit" aria-label="Отправить сообщение">Отправить <span>➤</span></button>
+            </div>
+          </form>
+        </section>
+
+        <section id="memory-view" class="content-view info-view hidden">
+          <div class="section-intro">
+            <div class="welcome-icon">✧</div>
+            <h2>Моя память</h2>
+            <p>Здесь собраны факты, которые помощник запомнил о тебе. Общие семейные сведения добавляются только после подтверждения владельцем семьи.</p>
+          </div>
+          <div id="memory-list" class="memory-list"></div>
+          <div id="candidate-list" class="candidate-list"></div>
+        </section>
+
+        <section id="family-view" class="content-view info-view hidden">
+          <div class="section-intro">
+            <div class="welcome-icon">⌂</div>
+            <h2 id="family-title">Наша семья</h2>
+            <p>Участники видят общие сведения, но не получают доступ к личным беседам друг друга.</p>
+          </div>
+          <div class="family-panel">
+            <div class="panel-heading"><h3>Участники</h3><span class="muted" id="member-count"></span></div>
+            <div id="member-list" class="member-list"></div>
+          </div>
+          <div class="family-panel owner-tools" id="invite-panel">
+            <div class="panel-heading"><h3>Пригласить участника</h3></div>
+            <p class="muted">Создай одноразовый код. Он действует 7 дней.</p>
+            <button id="create-invite" class="secondary-btn" type="button">Создать приглашение</button>
+            <div id="invite-result" class="invite-result hidden"></div>
+          </div>
+        </section>
+
+        <footer class="app-footer">
+          <span>Тестовая версия · данные семейных профилей разделены</span>
+          <span id="last-provider"></span>
+        </footer>
+      </main>
+    </section>
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  </div>
+  <script src="/family/app.js" defer></script>
+</body>
+</html>
