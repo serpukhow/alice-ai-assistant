@@ -128,7 +128,9 @@ async function createOrReusePhoneUser(url, phone, sharedPassword) {
     if (racedUser?.id) {
       return updatePhoneUser(url, racedUser, phone, sharedPassword);
     }
-    throw new Error("Не удалось создать семейный аккаунт. Проверь настройки Supabase Auth.");
+    const detail = String(created.msg || created.message || created.error_description || created.error || "unknown");
+    console.error("Supabase admin create user failed:", createResponse.status, created.code || "", detail);
+    throw new Error("Supabase не создал аккаунт (HTTP " + createResponse.status + "). " + detail);
   }
 
   return user;
