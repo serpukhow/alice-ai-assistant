@@ -205,16 +205,31 @@ async function afterLogin() {
   }
 }
 
+function isDigits(value) {
+  return value.length > 0 && [...value].every(char => char >= "0" && char <= "9");
+}
+
 function normalizePhone(value) {
-  let phone = String(value || "").trim().replace(/[\\s().-]/g, "");
+  let phone = String(value || "").trim();
+  for (const separator of [" ", "\t", "(", ")", "-", "."]) {
+    phone = phone.replaceAll(separator, "");
+  }
   if (phone.startsWith("00")) phone = "+" + phone.slice(2);
-  if (/^8\\d{10}$/.test(phone)) phone = "+7" + phone.slice(1);
-  else if (/^7\\d{10}$/.test(phone)) phone = "+" + phone;
-  else if (/^\\d{10}$/.test(phone)) phone = "+7" + phone;
-  if (!/^\\+[1-9]\\d{7,14}$/.test(phone)) {
+  if (!phone.startsWith("+")) {
+    if (phone.length === 11 && phone[0] === "8" && isDigits(phone)) {
+      phone = "+7" + phone.slice(1);
+    } else if (phone.length === 11 && phone[0] === "7" && isDigits(phone)) {
+      phone = "+" + phone;
+    } else if (phone.length === 10 && isDigits(phone)) {
+      phone = "+7" + phone;
+    }
+  }
+  const digits = phone.startsWith("+") ? phone.slice(1) : "";
+  if (!phone.startsWith("+") || digits.length < 8 || digits.length > 15 ||
+      digits[0] === "0" || !isDigits(digits)) {
     throw new Error("Укажи номер в международном формате, например +7 900 000-00-00.");
   }
-  return phone;
+  return "+" + digits;
 }
 
 async function requestPhoneCode(phone) {
@@ -255,8 +270,8 @@ $("auth-form").addEventListener("submit", async event => {
       return;
     }
 
-    const token = $("auth-otp").value.replace(/\\D/g, "");
-    if (!/^\\d{6}$/.test(token)) {
+    const token = $("auth-otp").value.trim();
+    if (token.length !== 6 || !isDigits(token)) {
       throw new Error("Введи шестизначный код подтверждения.");
     }
 
