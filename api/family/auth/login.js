@@ -63,30 +63,44 @@ async function adminListUserByPhone(url, phone) {
   return null;
 }
 
+function authEmailForPhone(phone) {
+  // Supabase's Email provider is used internally; the family UI still asks for a phone.
+  // example.com is reserved for examples, and no mail is sent to this address.
+  return "member-" + phone.slice(1) + "@family-assistant.example.com";
+}
+
+async function updatePhoneUser(url, user, phone, sharedPassword) {
+  const response = await fetch(
+    url + "/auth/v1/admin/users/" + encodeURIComponent(user.id),
+    {
+      method: "PUT",
+      headers: {
+        apikey: ADMIN_KEY,
+        Authorization: "Bearer " + ADMIN_KEY,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        email: authEmailForPhone(phone),
+        email_confirm: true,
+        password: sharedPassword,
+        phone,
+        phone_confirm: true
+      }),
+      signal: AbortSignal.timeout(8000)
+    }
+  );
+
+  const payload = await parseResponse(response);
+  if (!response.ok) {
+    throw new Error("Не удалось подготовить семейный аккаунт. Обратись к владельцу приложения.");
+  }
+  return payload.user || payload;
+}
+
 async function createOrReusePhoneUser(url, phone, sharedPassword) {
   const existing = await adminListUserByPhone(url, phone);
   if (existing?.id) {
-    const updateResponse = await fetch(
-      url + "/auth/v1/admin/users/" + encodeURIComponent(existing.id),
-      {
-        method: "PUT",
-        headers: {
-          apikey: ADMIN_KEY,
-          Authorization: "Bearer " + ADMIN_KEY,
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({
-          password: sharedPassword,
-          phone_confirm: true
-        }),
-        signal: AbortSignal.timeout(8000)
-      }
-    );
-
-    if (!updateResponse.ok) {
-      throw new Error("Не удалось подготовить семейный аккаунт. Обратись к владельцу приложения.");
-    }
-    return existing;
+    return updatePhoneUser(url, existing, phone, sharedPassword);
   }
 
   const createResponse = await fetch(url + "/auth/v1/admin/users", {
@@ -97,9 +111,11 @@ async function createOrReusePhoneUser(url, phone, sharedPassword) {
       "Content-Type": "application/json"
     },
     body: JSON.stringify({
+      email: authEmailForPhone(phone),
+      email_confirm: true,
       phone,
-      password: sharedPassword,
-      phone_confirm: true
+      phone_confirm: true,
+      password: sharedPassword
     }),
     signal: AbortSignal.timeout(10000)
   });
@@ -109,7 +125,9 @@ async function createOrReusePhoneUser(url, phone, sharedPassword) {
   if (!createResponse.ok || !user?.id) {
     // A concurrent first login may have created the same Auth user.
     const racedUser = await adminListUserByPhone(url, phone);
-    if (racedUser?.id) return racedUser;
+    if (racedUser?.id) {
+      return updatePhoneUser(url, racedUser, phone, sharedPassword);
+    }
     throw new Error("Не удалось создать семейный аккаунт. Проверь настройки Supabase Auth.");
   }
 
@@ -181,12 +199,16 @@ export default async function handler(req, res) {
     }
 
     const allowlist = allowlistRows[0];
-    let authUserId = allowlist.auth_user_id;
+    const user = await createOrReusePhoneUser(url, phone, sharedPassword);
+    const authUserId = user.id;
 
-    if (!authUserId) {
-      const user = await createOrReusePhoneUser(url, phone, sharedPassword);
-      authUserId = user.id;
+    if (allowlist.auth_user_id && allowlist.auth_user_id !== authUserId) {
+      return res.status(403).json({
+        error: "Этот номер уже привязан к другому семейному аккаунту. Обратись к владельцу приложения."
+      });
+    }
 
+    if (!allowlist.auth_user_id) {
       const bindUrl = new URL(url + "/rest/v1/family_phone_allowlist");
       bindUrl.searchParams.set("slot", "eq." + allowlist.slot);
 
@@ -211,14 +233,15 @@ export default async function handler(req, res) {
       }
     }
 
-    // Supabase Auth applies its own password verification and rate limits here.
+    // Authenticate through Supabase Email/password to avoid requiring an SMS provider.
+    // The address is an internal alias; users continue entering their phone in the app.
     const signInResponse = await fetch(url + "/auth/v1/token?grant_type=password", {
       method: "POST",
       headers: {
         apikey: publishableKey,
         "Content-Type": "application/json"
       },
-      body: JSON.stringify({ phone, password }),
+      body: JSON.stringify({ email: authEmailForPhone(phone), password }),
       signal: AbortSignal.timeout(10000)
     });
 
