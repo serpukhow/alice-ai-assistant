@@ -131,7 +131,7 @@ export default async function handler(req, res) {
     const phone = normalizePhone(req.body?.phone);
     const password = String(req.body?.password || "");
 
-    if (!url || !publishableKey || !ADMIN_KEY || sharedPassword.length < 12) {
+    if (!url || !publishableKey || !ADMIN_KEY || sharedPassword.length < 9) {
       return res.status(503).json({
         error: "Вход по паролю ещё не настроен. Проверь переменные Supabase и FAMILY_SHARED_PASSWORD в Vercel Preview."
       });
