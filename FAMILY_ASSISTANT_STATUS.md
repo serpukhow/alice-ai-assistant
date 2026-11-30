@@ -13,12 +13,19 @@
 ## Последний успешный Preview-деплой
 
 - Vercel project: `alice-ai-assistant-1c7l`
-- Deployment ID: `dpl_HZovFpiPqoQorFV28R1EEKMGBVRc`
+- Deployment ID: `dpl_6E8ZD1XpvqWwpsshk1y4zavhS6ZW`
 - State: READY
 - Branch: `family-assistant-preview`
-- Commit: `ea6244629c99651ee82dedff53c9870af4829722`
+- Commit: `9de565597e35b7a2fa4263ccd4bbcc6d547dba2e`
 - Preview alias: https://alice-ai-assistant-1c7l-git-family-assistant-preview-serp6.vercel.app
 - App route: https://alice-ai-assistant-1c7l-git-family-assistant-preview-serp6.vercel.app/family/
+
+## Обновление 30.11.2026
+
+- Пользователь успешно выполнил SQL-миграцию в Supabase: `Success. No rows returned`.
+- Синтаксис двух SQL helper-функций исправлен в коммите `a45f41afbdceb214c0dd5174bac80aaa1cc69621`.
+- Preview заново собран и получил статус READY после обновления документации.
+- Следующий ручной шаг: добавить `SUPABASE_PUBLISHABLE_KEY` только в Preview для ветки `family-assistant-preview`, затем добавить Preview URL в Supabase Auth Redirect URLs.
 
 ## Проверено в Vercel
 
