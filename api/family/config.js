@@ -18,7 +18,7 @@ export default async function handler(req, res) {
     authReady: Boolean(supabase.url && supabase.publishableKey),
     passwordLoginReady: Boolean(
       (process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY) &&
-      String(process.env.FAMILY_SHARED_PASSWORD || "").length >= 12
+      String(process.env.FAMILY_SHARED_PASSWORD || "").length >= 9
     ),
     supabaseUrl: supabase.url,
     supabasePublishableKey: supabase.publishableKey,
