@@ -1,0 +1,19 @@
+{
+  "name": "Семейный помощник",
+  "short_name": "Помощник",
+  "description": "Семейный помощник с личными профилями и общей памятью.",
+  "lang": "ru",
+  "start_url": "/family/",
+  "scope": "/family/",
+  "display": "standalone",
+  "background_color": "#f4f6fb",
+  "theme_color": "#f4f6fb",
+  "icons": [
+    {
+      "src": "/family/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
