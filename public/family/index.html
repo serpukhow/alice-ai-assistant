@@ -22,15 +22,12 @@
         <form id="auth-form" class="stack">
           <label for="auth-phone">Номер телефона</label>
           <input id="auth-phone" type="tel" inputmode="tel" autocomplete="tel" required placeholder="+7 900 000-00-00">
-          <div id="otp-step" class="otp-step hidden">
-            <label for="auth-otp">Код подтверждения</label>
-            <input id="auth-otp" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="6 цифр">
-          </div>
-          <button class="primary-btn" id="auth-submit" type="submit">Получить код</button>
-          <button class="text-btn hidden" id="change-phone" type="button">Изменить номер</button>
+          <label for="auth-password">Общий пароль семьи</label>
+          <input id="auth-password" type="password" autocomplete="current-password" minlength="12" maxlength="128" required placeholder="Введи общий пароль">
+          <button class="primary-btn" id="auth-submit" type="submit">Войти</button>
         </form>
         <p id="auth-message" class="form-message" aria-live="polite"></p>
-        <p class="tiny muted">Вход защищён одноразовым кодом подтверждения.</p>
+        <p class="tiny muted">Для всех четырёх семейных профилей используется один общий пароль.</p>
       </div>
     </section>
 
