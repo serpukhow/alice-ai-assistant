@@ -5,21 +5,35 @@ const ADMIN_KEY =
   process.env.SUPABASE_SERVICE_ROLE_KEY ||
   "";
 
+function isDigits(value) {
+  return value.length > 0 && [...value].every(char => char >= "0" && char <= "9");
+}
+
 function normalizePhone(value) {
   let phone = String(value || "").trim();
-  phone = phone.replace(/[\\s().-]/g, "");
+  for (const separator of [" ", "\t", "(", ")", "-", "."]) {
+    phone = phone.replaceAll(separator, "");
+  }
 
   if (phone.startsWith("00")) phone = "+" + phone.slice(2);
-  if (/^8\\d{10}$/.test(phone)) phone = "+7" + phone.slice(1);
-  else if (/^7\\d{10}$/.test(phone)) phone = "+" + phone;
-  else if (/^\\d{10}$/.test(phone)) phone = "+7" + phone;
+  if (!phone.startsWith("+")) {
+    if (phone.length === 11 && phone[0] === "8" && isDigits(phone)) {
+      phone = "+7" + phone.slice(1);
+    } else if (phone.length === 11 && phone[0] === "7" && isDigits(phone)) {
+      phone = "+" + phone;
+    } else if (phone.length === 10 && isDigits(phone)) {
+      phone = "+7" + phone;
+    }
+  }
 
-  if (!/^\\+[1-9]\\d{7,14}$/.test(phone)) {
+  const digits = phone.startsWith("+") ? phone.slice(1) : "";
+  if (!phone.startsWith("+") || digits.length < 8 || digits.length > 15 ||
+      digits[0] === "0" || !isDigits(digits)) {
     const error = new Error("Укажи номер в международном формате, например +7 900 000-00-00.");
     error.statusCode = 400;
     throw error;
   }
-  return phone;
+  return "+" + digits;
 }
 
 export default async function handler(req, res) {
