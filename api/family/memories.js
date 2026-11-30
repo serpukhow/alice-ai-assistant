@@ -27,7 +27,6 @@ export default async function handler(req, res) {
       const candidates = await supabaseUserRequest(
         "family_memory_candidates?select=id,content,category,visibility,confidence,created_at&family_id=eq." +
           encodeURIComponent(membership.family_id) +
-          "&user_id=eq." + encodeURIComponent(user.id) +
           "&status=eq.pending&order=created_at.desc&limit=50",
         token,
         { method: "GET" }
