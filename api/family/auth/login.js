@@ -1,0 +1,227 @@
+const ADMIN_KEY =
+  process.env.SUPABASE_SECRET_KEY ||
+  process.env.SUPABASE_SERVICE_ROLE_KEY ||
+  "";
+
+function normalizePhone(value) {
+  let phone = String(value || "").trim();
+  for (const separator of [" ", "\t", "(", ")", "-", "."]) {
+    phone = phone.replaceAll(separator, "");
+  }
+  if (phone.startsWith("00")) phone = "+" + phone.slice(2);
+  if (!phone.startsWith("+")) {
+    if (phone.length === 11 && phone[0] === "8" && /^[0-9]+$/.test(phone)) {
+      phone = "+7" + phone.slice(1);
+    } else if (phone.length === 11 && phone[0] === "7" && /^[0-9]+$/.test(phone)) {
+      phone = "+" + phone;
+    } else if (phone.length === 10 && /^[0-9]+$/.test(phone)) {
+      phone = "+7" + phone;
+    }
+  }
+
+  const digits = phone.startsWith("+") ? phone.slice(1) : "";
+  if (!phone.startsWith("+") || digits.length < 8 || digits.length > 15 ||
+      digits[0] === "0" || !/^[0-9]+$/.test(digits)) {
+    const error = new Error("Укажи номер в международном формате, например +7 900 000-00-00.");
+    error.statusCode = 400;
+    throw error;
+  }
+  return "+" + digits;
+}
+
+async function parseResponse(response) {
+  return response.json().catch(() => ({}));
+}
+
+async function adminListUserByPhone(url, phone) {
+  const pageSize = 100;
+  for (let page = 1; page <= 10; page += 1) {
+    const listUrl = new URL(url + "/auth/v1/admin/users");
+    listUrl.searchParams.set("page", String(page));
+    listUrl.searchParams.set("per_page", String(pageSize));
+
+    const response = await fetch(listUrl, {
+      headers: {
+        apikey: ADMIN_KEY,
+        Authorization: "Bearer " + ADMIN_KEY
+      },
+      signal: AbortSignal.timeout(8000)
+    });
+
+    const payload = await parseResponse(response);
+    if (!response.ok) {
+      throw new Error("Не удалось проверить существующий семейный аккаунт.");
+    }
+
+    const users = Array.isArray(payload.users) ? payload.users : [];
+    const match = users.find(user => user.phone === phone);
+    if (match) return match;
+    if (users.length < pageSize) return null;
+  }
+  return null;
+}
+
+async function createOrReusePhoneUser(url, phone, sharedPassword) {
+  const existing = await adminListUserByPhone(url, phone);
+  if (existing?.id) {
+    const updateResponse = await fetch(
+      url + "/auth/v1/admin/users/" + encodeURIComponent(existing.id),
+      {
+        method: "PUT",
+        headers: {
+          apikey: ADMIN_KEY,
+          Authorization: "Bearer " + ADMIN_KEY,
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          password: sharedPassword,
+          phone_confirm: true
+        }),
+        signal: AbortSignal.timeout(8000)
+      }
+    );
+
+    if (!updateResponse.ok) {
+      throw new Error("Не удалось подготовить семейный аккаунт. Обратись к владельцу приложения.");
+    }
+    return existing;
+  }
+
+  const createResponse = await fetch(url + "/auth/v1/admin/users", {
+    method: "POST",
+    headers: {
+      apikey: ADMIN_KEY,
+      Authorization: "Bearer " + ADMIN_KEY,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({
+      phone,
+      password: sharedPassword,
+      phone_confirm: true
+    }),
+    signal: AbortSignal.timeout(10000)
+  });
+
+  const created = await parseResponse(createResponse);
+  const user = created.user || created;
+  if (!createResponse.ok || !user?.id) {
+    // A concurrent first login may have created the same Auth user.
+    const racedUser = await adminListUserByPhone(url, phone);
+    if (racedUser?.id) return racedUser;
+    throw new Error("Не удалось создать семейный аккаунт. Проверь настройки Supabase Auth.");
+  }
+
+  return user;
+}
+
+export default async function handler(req, res) {
+  res.setHeader("Cache-Control", "no-store");
+
+  if (req.method !== "POST") {
+    return res.status(405).json({ error: "Method not allowed" });
+  }
+
+  try {
+    const url = String(process.env.SUPABASE_URL || "").replace(/\/+$/, "");
+    const publishableKey =
+      process.env.SUPABASE_PUBLISHABLE_KEY ||
+      process.env.SUPABASE_ANON_KEY ||
+      "";
+    const sharedPassword = String(process.env.FAMILY_SHARED_PASSWORD || "");
+    const phone = normalizePhone(req.body?.phone);
+    const password = String(req.body?.password || "");
+
+    if (!url || !publishableKey || !ADMIN_KEY || sharedPassword.length < 12) {
+      return res.status(503).json({
+        error: "Вход по паролю ещё не настроен. Проверь переменные Supabase и FAMILY_SHARED_PASSWORD в Vercel Preview."
+      });
+    }
+
+    if (!password || password.length > 128) {
+      return res.status(400).json({ error: "Введи общий пароль семьи." });
+    }
+
+    const allowlistUrl = new URL(url + "/rest/v1/family_phone_allowlist");
+    allowlistUrl.searchParams.set("select", "slot,auth_user_id");
+    allowlistUrl.searchParams.set("phone_e164", "eq." + phone);
+    allowlistUrl.searchParams.set("limit", "1");
+
+    const allowlistResponse = await fetch(allowlistUrl, {
+      headers: {
+        apikey: ADMIN_KEY,
+        Authorization: "Bearer " + ADMIN_KEY
+      },
+      signal: AbortSignal.timeout(6000)
+    });
+
+    const allowlistRows = await parseResponse(allowlistResponse);
+    if (!allowlistResponse.ok) {
+      return res.status(503).json({
+        error: "Не удалось проверить семейный список доступа. Попробуй позже."
+      });
+    }
+
+    if (!Array.isArray(allowlistRows) || allowlistRows.length !== 1) {
+      return res.status(403).json({
+        error: "Этот номер не включён в список разрешённых номеров семьи."
+      });
+    }
+
+    const allowlist = allowlistRows[0];
+    let authUserId = allowlist.auth_user_id;
+
+    if (!authUserId) {
+      const user = await createOrReusePhoneUser(url, phone, sharedPassword);
+      authUserId = user.id;
+
+      const bindUrl = new URL(url + "/rest/v1/family_phone_allowlist");
+      bindUrl.searchParams.set("slot", "eq." + allowlist.slot);
+
+      const bindResponse = await fetch(bindUrl, {
+        method: "PATCH",
+        headers: {
+          apikey: ADMIN_KEY,
+          Authorization: "Bearer " + ADMIN_KEY,
+          "Content-Type": "application/json",
+          Prefer: "return=representation"
+        },
+        body: JSON.stringify({ auth_user_id: authUserId }),
+        signal: AbortSignal.timeout(6000)
+      });
+
+      const boundRows = await parseResponse(bindResponse);
+      if (!bindResponse.ok || !Array.isArray(boundRows) || boundRows.length !== 1) {
+        console.error("Family account binding failed:", bindResponse.status);
+        return res.status(503).json({
+          error: "Не удалось привязать семейный аккаунт к номеру. Попробуй ещё раз."
+        });
+      }
+    }
+
+    // Supabase Auth applies its own password verification and rate limits here.
+    const signInResponse = await fetch(url + "/auth/v1/token?grant_type=password", {
+      method: "POST",
+      headers: {
+        apikey: publishableKey,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({ phone, password }),
+      signal: AbortSignal.timeout(10000)
+    });
+
+    const session = await parseResponse(signInResponse);
+    if (!signInResponse.ok) {
+      return res.status(signInResponse.status).json({
+        error: session.msg || session.message || session.error_description ||
+          "Неверный номер или пароль."
+      });
+    }
+
+    return res.status(200).json(session);
+  } catch (error) {
+    console.error("Family password login failed:", error.message);
+    return res.status(error.statusCode || 500).json({
+      error: error.message || "Не удалось войти в семейный помощник."
+    });
+  }
+}
