@@ -1,7 +1,7 @@
 const state = {
   config: null,
-  authMode: "login",
   session: null,
+  pendingPhone: "",
   profile: null,
   currentView: "chat",
   conversationId: null,
@@ -48,7 +48,13 @@ async function loadConfig() {
   if (!state.config.authReady) {
     setMessage(
       "auth-message",
-      "В тестовом окружении ещё не задан публичный ключ Supabase. Добавь SUPABASE_PUBLISHABLE_KEY в Vercel Preview — после этого заработают вход и регистрация."
+      "В тестовом окружении ещё не задан публичный ключ Supabase. Добавь SUPABASE_PUBLISHABLE_KEY в Vercel Preview."
+    );
+    $("auth-submit").disabled = true;
+  } else if (!state.config.phoneLoginReady) {
+    setMessage(
+      "auth-message",
+      "На сервере не настроен ключ для проверки закрытого списка телефонов. Проверь SUPABASE_SECRET_KEY в Vercel Preview."
     );
     $("auth-submit").disabled = true;
   } else {
@@ -155,9 +161,12 @@ function renderProfile() {
   $("profile-avatar").textContent = name.trim().slice(0, 1).toUpperCase() || "С";
   $("profile-role").textContent = member?.role === "owner" ? "Владелец семьи" : "Участник семьи";
   $("family-title").textContent = state.profile?.family?.name || "Наша семья";
-  $("member-count").textContent = (state.profile?.members?.length || 0) + " участника";
-  const canInvite = member?.role === "owner";
+  const memberCount = state.profile?.members?.length || 0;
+  $("member-count").textContent = memberCount + " из 4 участников";
+  const canInvite = member?.role === "owner" && memberCount < 4;
   $("invite-panel").classList.toggle("hidden", !canInvite);
+  const limitNote = $("family-limit-note");
+  if (limitNote) limitNote.classList.toggle("hidden", memberCount < 4);
 
   const list = $("member-list");
   list.replaceChildren();
@@ -196,48 +205,91 @@ async function afterLogin() {
   }
 }
 
-function setAuthMode(mode) {
-  state.authMode = mode;
-  $("login-tab").classList.toggle("active", mode === "login");
-  $("signup-tab").classList.toggle("active", mode === "signup");
-  $("auth-submit").textContent = mode === "login" ? "Войти" : "Создать аккаунт";
-  $("auth-password").autocomplete = mode === "login" ? "current-password" : "new-password";
-  setMessage("auth-message", "");
+function normalizePhone(value) {
+  let phone = String(value || "").trim().replace(/[\\s().-]/g, "");
+  if (phone.startsWith("00")) phone = "+" + phone.slice(2);
+  if (/^8\\d{10}$/.test(phone)) phone = "+7" + phone.slice(1);
+  else if (/^7\\d{10}$/.test(phone)) phone = "+" + phone;
+  else if (/^\\d{10}$/.test(phone)) phone = "+7" + phone;
+  if (!/^\\+[1-9]\\d{7,14}$/.test(phone)) {
+    throw new Error("Укажи номер в международном формате, например +7 900 000-00-00.");
+  }
+  return phone;
 }
 
-$("login-tab").addEventListener("click", () => setAuthMode("login"));
-$("signup-tab").addEventListener("click", () => setAuthMode("signup"));
+async function requestPhoneCode(phone) {
+  const response = await fetch("/api/family/auth/request-otp", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ phone }),
+    cache: "no-store"
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(data.error || "Не удалось запросить код подтверждения.");
+  }
+  return data;
+}
 
 $("auth-form").addEventListener("submit", async event => {
   event.preventDefault();
-  const email = $("auth-email").value.trim();
-  const password = $("auth-password").value;
   const button = $("auth-submit");
   button.disabled = true;
-  setMessage("auth-message", state.authMode === "login" ? "Входим..." : "Создаём аккаунт...", "info");
 
   try {
-    const data = state.authMode === "login"
-      ? await supabaseAuth("token?grant_type=password", { email, password })
-      : await supabaseAuth(
-          "signup?redirect_to=" + encodeURIComponent(window.location.origin + "/family/"),
-          { email, password }
-        );
-    const session = sessionFromAuth(data);
-
-    if (!session) {
-      setMessage("auth-message", "Аккаунт создан. Проверь почту и подтверди адрес, затем войди.", "success");
-      setAuthMode("login");
+    if (!state.pendingPhone) {
+      const phone = normalizePhone($("auth-phone").value);
+      setMessage("auth-message", "Проверяем номер и отправляем код...", "info");
+      const data = await requestPhoneCode(phone);
+      state.pendingPhone = data.phone || phone;
+      $("auth-phone").readOnly = true;
+      $("otp-step").classList.remove("hidden");
+      $("change-phone").classList.remove("hidden");
+      $("auth-submit").textContent = "Подтвердить код";
+      $("auth-otp").focus();
+      setMessage(
+        "auth-message",
+        "Код запрошен. Введи одноразовый код подтверждения для этого номера.",
+        "success"
+      );
       return;
     }
 
+    const token = $("auth-otp").value.replace(/\\D/g, "");
+    if (!/^\\d{6}$/.test(token)) {
+      throw new Error("Введи шестизначный код подтверждения.");
+    }
+
+    setMessage("auth-message", "Проверяем код...", "info");
+    const data = await supabaseAuth("verify", {
+      phone: state.pendingPhone,
+      token,
+      type: "sms"
+    });
+    const session = sessionFromAuth(data);
+    if (!session) {
+      throw new Error("Код принят, но Supabase не вернул сессию. Проверь настройки Phone Auth.");
+    }
+
     saveSession(session);
+    state.pendingPhone = "";
     await afterLogin();
   } catch (error) {
-    setMessage("auth-message", error.message || "Не удалось войти.", "error");
+    setMessage("auth-message", error.message || "Не удалось подтвердить номер.", "error");
   } finally {
     button.disabled = false;
   }
+});
+
+$("change-phone").addEventListener("click", () => {
+  state.pendingPhone = "";
+  $("auth-phone").readOnly = false;
+  $("auth-otp").value = "";
+  $("otp-step").classList.add("hidden");
+  $("change-phone").classList.add("hidden");
+  $("auth-submit").textContent = "Получить код";
+  setMessage("auth-message", "");
+  $("auth-phone").focus();
 });
 
 $("create-family-form").addEventListener("submit", async event => {
