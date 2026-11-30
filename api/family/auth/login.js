@@ -52,7 +52,9 @@ async function adminListUserByPhone(url, phone) {
 
     const payload = await parseResponse(response);
     if (!response.ok) {
-      throw new Error("Не удалось проверить существующий семейный аккаунт.");
+      const detail = String(payload.msg || payload.message || payload.error_description || payload.error || "unknown");
+      console.error("Supabase admin list users failed:", response.status, payload.code || "", detail);
+      throw new Error("Supabase не смог проверить аккаунты (HTTP " + response.status + "). " + detail);
     }
 
     const users = Array.isArray(payload.users) ? payload.users : [];
@@ -92,7 +94,9 @@ async function updatePhoneUser(url, user, phone, sharedPassword) {
 
   const payload = await parseResponse(response);
   if (!response.ok) {
-    throw new Error("Не удалось подготовить семейный аккаунт. Обратись к владельцу приложения.");
+    const detail = String(payload.msg || payload.message || payload.error_description || payload.error || "unknown");
+    console.error("Supabase admin update user failed:", response.status, payload.code || "", detail);
+    throw new Error("Supabase не смог обновить аккаунт (HTTP " + response.status + "). " + detail);
   }
   return payload.user || payload;
 }
