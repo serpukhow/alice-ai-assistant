@@ -124,12 +124,11 @@ export default async function handler(req, res) {
         return res.status(400).json({ error: "Имя не может быть пустым." });
       }
       await supabaseUserRequest(
-        "family_members?user_id=eq." + encodeURIComponent(user.id),
+        "rpc/update_my_family_display_name",
         token,
         {
-          method: "PATCH",
-          headers: { Prefer: "return=minimal" },
-          body: JSON.stringify({ display_name: displayName })
+          method: "POST",
+          body: JSON.stringify({ p_display_name: displayName })
         }
       );
       return res.status(200).json({ ok: true });
