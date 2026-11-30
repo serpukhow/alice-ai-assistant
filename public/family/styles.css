@@ -18,3 +18,5 @@
 .otp-step input{width:100%;border:1px solid var(--line);background:#fbfcfe;border-radius:11px;padding:13px 14px;outline:none;color:var(--ink);letter-spacing:.22em;font-weight:800;text-align:center}
 .crest-credit{color:#9aa5b7;text-decoration:none}
 .crest-credit:hover{color:var(--blue);text-decoration:underline}
+
+.auth-card>.brand-mark.crest-mark,.setup-card>.brand-mark.crest-mark{width:84px;height:84px;border-radius:20px;margin-bottom:16px}
