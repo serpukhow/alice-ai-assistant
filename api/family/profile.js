@@ -33,7 +33,7 @@ export default async function handler(req, res) {
 
       if (!Array.isArray(membershipRows) || !membershipRows[0]) {
         return res.status(200).json({
-          user: { id: user.id, email: user.email || "" },
+          user: { id: user.id, phone: user.phone || "" },
           family: null,
           members: []
         });
@@ -56,7 +56,7 @@ export default async function handler(req, res) {
       );
 
       return res.status(200).json({
-        user: { id: user.id, email: user.email || "" },
+        user: { id: user.id, phone: user.phone || "" },
         membership,
         family: Array.isArray(familyRows) ? familyRows[0] || null : null,
         members: Array.isArray(members) ? members : []
