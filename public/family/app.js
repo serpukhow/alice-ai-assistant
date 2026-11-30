@@ -1,7 +1,6 @@
 const state = {
   config: null,
   session: null,
-  pendingPhone: "",
   profile: null,
   currentView: "chat",
   conversationId: null,
@@ -51,10 +50,10 @@ async function loadConfig() {
       "В тестовом окружении ещё не задан публичный ключ Supabase. Добавь SUPABASE_PUBLISHABLE_KEY в Vercel Preview."
     );
     $("auth-submit").disabled = true;
-  } else if (!state.config.phoneLoginReady) {
+  } else if (!state.config.passwordLoginReady) {
     setMessage(
       "auth-message",
-      "На сервере не настроен ключ для проверки закрытого списка телефонов. Проверь SUPABASE_SECRET_KEY в Vercel Preview."
+      "На сервере не настроен вход по общему паролю. Проверь SUPABASE_SECRET_KEY и FAMILY_SHARED_PASSWORD в Vercel Preview."
     );
     $("auth-submit").disabled = true;
   } else {
@@ -232,79 +231,40 @@ function normalizePhone(value) {
   return "+" + digits;
 }
 
-async function requestPhoneCode(phone) {
-  const response = await fetch("/api/family/auth/request-otp", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ phone }),
-    cache: "no-store"
-  });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    throw new Error(data.error || "Не удалось запросить код подтверждения.");
-  }
-  return data;
-}
-
 $("auth-form").addEventListener("submit", async event => {
   event.preventDefault();
   const button = $("auth-submit");
   button.disabled = true;
 
   try {
-    if (!state.pendingPhone) {
-      const phone = normalizePhone($("auth-phone").value);
-      setMessage("auth-message", "Проверяем номер и отправляем код...", "info");
-      const data = await requestPhoneCode(phone);
-      state.pendingPhone = data.phone || phone;
-      $("auth-phone").readOnly = true;
-      $("otp-step").classList.remove("hidden");
-      $("change-phone").classList.remove("hidden");
-      $("auth-submit").textContent = "Подтвердить код";
-      $("auth-otp").focus();
-      setMessage(
-        "auth-message",
-        "Код запрошен. Введи одноразовый код подтверждения для этого номера.",
-        "success"
-      );
-      return;
-    }
+    const phone = normalizePhone($("auth-phone").value);
+    const password = $("auth-password").value;
+    setMessage("auth-message", "Проверяем номер и пароль...", "info");
 
-    const token = $("auth-otp").value.trim();
-    if (token.length !== 6 || !isDigits(token)) {
-      throw new Error("Введи шестизначный код подтверждения.");
-    }
-
-    setMessage("auth-message", "Проверяем код...", "info");
-    const data = await supabaseAuth("verify", {
-      phone: state.pendingPhone,
-      token,
-      type: "sms"
+    const response = await fetch("/api/family/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ phone, password }),
+      cache: "no-store"
     });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(data.error || "Не удалось войти. Проверь номер и пароль.");
+    }
+
     const session = sessionFromAuth(data);
     if (!session) {
-      throw new Error("Код принят, но Supabase не вернул сессию. Проверь настройки Phone Auth.");
+      throw new Error("Supabase не вернул сессию. Проверь настройки авторизации.");
     }
 
     saveSession(session);
-    state.pendingPhone = "";
+    $("auth-password").value = "";
     await afterLogin();
   } catch (error) {
-    setMessage("auth-message", error.message || "Не удалось подтвердить номер.", "error");
+    setMessage("auth-message", error.message || "Не удалось войти в семейный помощник.", "error");
   } finally {
     button.disabled = false;
   }
-});
-
-$("change-phone").addEventListener("click", () => {
-  state.pendingPhone = "";
-  $("auth-phone").readOnly = false;
-  $("auth-otp").value = "";
-  $("otp-step").classList.add("hidden");
-  $("change-phone").classList.add("hidden");
-  $("auth-submit").textContent = "Получить код";
-  setMessage("auth-message", "");
-  $("auth-phone").focus();
 });
 
 $("create-family-form").addEventListener("submit", async event => {
