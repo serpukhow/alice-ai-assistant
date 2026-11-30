@@ -19,58 +19,6 @@ alter table public.family_phone_allowlist enable row level security;
 revoke all on public.family_phone_allowlist from anon, authenticated;
 grant all on public.family_phone_allowlist to service_role;
 
-create or replace function public.family_guard_auth_user_phone()
-returns trigger
-language plpgsql
-security definer
-set search_path = public, auth
-as $family_phone$
-begin
-  if new.phone is null or not exists (
-    select 1
-    from public.family_phone_allowlist a
-    where a.phone_e164 = new.phone
-      and a.auth_user_id is null
-  ) then
-    raise exception using
-      errcode = '42501',
-      message = 'This phone number is not on the family allowlist';
-  end if;
-  return new;
-end;
-$family_phone$;
-
-drop trigger if exists family_auth_phone_allowlist_guard on auth.users;
-create trigger family_auth_phone_allowlist_guard
-before insert on auth.users
-for each row execute function public.family_guard_auth_user_phone();
-
-create or replace function public.family_bind_auth_user_phone()
-returns trigger
-language plpgsql
-security definer
-set search_path = public
-as $family_bind$
-begin
-  update public.family_phone_allowlist
-  set auth_user_id = new.id
-  where phone_e164 = new.phone
-    and auth_user_id is null;
-
-  if not found then
-    raise exception using
-      errcode = '42501',
-      message = 'This phone number is already assigned or not approved';
-  end if;
-  return new;
-end;
-$family_bind$;
-
-drop trigger if exists family_auth_phone_allowlist_bind on auth.users;
-create trigger family_auth_phone_allowlist_bind
-after insert on auth.users
-for each row execute function public.family_bind_auth_user_phone();
-
 -- Exactly one shared family space in this private installation.
 create or replace function public.family_enforce_single_group()
 returns trigger
@@ -103,7 +51,10 @@ as $family_member$
 declare
   v_count integer;
   v_family_id uuid;
+  v_phone text;
+  v_slot smallint;
 begin
+  -- Serialize joins for this family so two simultaneous invites cannot exceed four.
   select id into v_family_id
   from public.family_groups
   where id = new.family_id
@@ -113,16 +64,27 @@ begin
     raise exception 'Family space not found';
   end if;
 
-  if not exists (
-    select 1
-    from auth.users u
-    join public.family_phone_allowlist a
-      on a.phone_e164 = u.phone and a.auth_user_id = u.id
-    where u.id = new.user_id
-  ) then
+  select phone into v_phone
+  from auth.users
+  where id = new.user_id;
+
+  if v_phone is null then
     raise exception using
       errcode = '42501',
-      message = 'Only one of the four approved phone numbers can join this family';
+      message = 'A verified phone number is required to join this family';
+  end if;
+
+  -- Each of the four allowlisted numbers may be linked to one Supabase account.
+  select slot into v_slot
+  from public.family_phone_allowlist
+  where phone_e164 = v_phone
+    and (auth_user_id is null or auth_user_id = new.user_id)
+  for update;
+
+  if v_slot is null then
+    raise exception using
+      errcode = '42501',
+      message = 'This account does not match one of the four approved family numbers';
   end if;
 
   select count(*) into v_count
@@ -132,6 +94,11 @@ begin
   if v_count >= 4 then
     raise exception 'The family space is limited to four members';
   end if;
+
+  update public.family_phone_allowlist
+  set auth_user_id = new.user_id
+  where slot = v_slot
+    and (auth_user_id is null or auth_user_id = new.user_id);
 
   return new;
 end;
