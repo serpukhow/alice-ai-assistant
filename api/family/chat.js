@@ -319,12 +319,13 @@ export default async function handler(req, res) {
       if (!conversation?.id) throw new Error("Could not create conversation");
     }
 
-    const previousMessages = await loadMessages(token, conversation.id, 12);
+    const previousMessages = await loadMessages(token, conversation.id, 200);
+    const contextMessages = previousMessages.slice(-12);
     const memories = await loadMemories(token, membership.family_id);
     const agent = resolveAgent(body.mode || conversation.mode, message);
     const system = buildSystemPrompt(membership, memories, agent);
     const modelMessages = [
-      ...previousMessages.map(item => ({
+      ...contextMessages.map(item => ({
         role: item.role,
         content: item.content
       })),
@@ -375,7 +376,7 @@ export default async function handler(req, res) {
       }
     );
 
-    const turnCount = Math.floor(previousMessages.length / 2) + 1;
+    const turnCount = previousMessages.filter(item => item.role === "user").length + 1;
     if (turnCount % MEMORY_INTERVAL === 0) {
       const memoryWork = extractAndStoreMemories({
         token,
