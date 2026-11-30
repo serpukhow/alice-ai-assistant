@@ -4,7 +4,7 @@ import {
   requireFamily
 } from "../../lib/family/supabase.js";
 
-const MAX_AUDIO_BASE64 = 10 * 1024 * 1024;
+const MAX_AUDIO_BASE64 = 4 * 1024 * 1024;
 const ALLOWED_AUDIO_TYPES = new Set([
   "audio/mp4",
   "audio/webm",
