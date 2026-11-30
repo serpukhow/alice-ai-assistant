@@ -53,11 +53,13 @@
 
 ## Обязательные ручные действия перед первым входом
 
-1. **SQL-миграция выполнена пользователем успешно 30.11.2026.** Supabase вернул `Success. No rows returned`. Повторно запускать эту миграцию не нужно.
-2. Добавить в Vercel project `alice-ai-assistant-1c7l` переменную `SUPABASE_PUBLISHABLE_KEY` со значением Publishable key (или legacy anon/public key) из Supabase. Environment: Preview; Git Branch: `family-assistant-preview`. В списке Preview-переменных этой переменной пока нет.
-3. В Supabase Auth URL Configuration добавить redirect URL:
+1. **Первая SQL-миграция выполнена пользователем успешно 30.11.2026.** Supabase вернул `Success. No rows returned`. Повторно запускать её не нужно.
+2. Выполнить новую миграцию `supabase/migrations/202611300002_phone_allowlist.sql` — она отдельная и ещё не применена.
+3. Добавить в allowlist четыре телефонных номера и настроить Phone/SMS provider в Supabase Auth.
+4. Проверить наличие `SUPABASE_PUBLISHABLE_KEY` и серверного `SUPABASE_SECRET_KEY` в Vercel Preview для ветки `family-assistant-preview`.
+5. В Supabase Auth URL Configuration оставить Preview redirect URL:
    `https://alice-ai-assistant-1c7l-git-family-assistant-preview-serp6.vercel.app/family/`
-4. После этого снова проверить signup, login, создание семьи, приглашение второго аккаунта, разделение личных диалогов и память.
+6. После настройки провести тест SMS OTP, создание семьи, приглашение второго аккаунта, разделение личных диалогов и память.
 
 **Нельзя** вставлять `SUPABASE_SECRET_KEY`, service-role key или другие серверные секреты в браузерную конфигурацию.
 
@@ -93,3 +95,12 @@
 3. Проверить браузерное поведение PWA на Android и ПК.
 4. Улучшить список диалогов, управление пользователями и память на основании реального тестирования.
 5. Только затем возвращаться к подключению действующего навыка Алисы.
+
+
+## Визуальные изменения и панель Vercel
+
+- Пользователь попросил удалить длинную фразу о четырёх номерах с экрана входа; текст удалён.
+- Герб князей Глинских увеличен и выровнен по центру формы входа; в боковой навигации используется компактный знак приложения.
+- Внешний фон приложения изменён на почти чёрный графитово-синий; рабочая область остаётся светлой.
+- Для Preview отключена Vercel Feedback Toolbar через настройку проекта `enablePreviewFeedback=false`.
+- Основной Production toolbar и Production deployment этим изменением не затрагивались.
