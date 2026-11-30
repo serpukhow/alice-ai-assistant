@@ -46,7 +46,7 @@
 
 ## Обязательные ручные действия перед первым входом
 
-1. Выполнить целиком SQL-файл `supabase/migrations/202611300001_family_assistant.sql` в Supabase SQL Editor. Миграция ещё не применена; прямого доступа для выполнения SQL в этой сессии нет.
+1. **SQL-миграция выполнена пользователем успешно 30.11.2026.** Supabase вернул `Success. No rows returned`. Повторно запускать эту миграцию не нужно.
 2. Добавить в Vercel project `alice-ai-assistant-1c7l` переменную `SUPABASE_PUBLISHABLE_KEY` со значением Publishable key (или legacy anon/public key) из Supabase. Environment: Preview; Git Branch: `family-assistant-preview`. В списке Preview-переменных этой переменной пока нет.
 3. В Supabase Auth URL Configuration добавить redirect URL:
    `https://alice-ai-assistant-1c7l-git-family-assistant-preview-serp6.vercel.app/family/`
