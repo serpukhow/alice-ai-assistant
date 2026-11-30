@@ -1,0 +1,29 @@
+import { getSupabasePublicConfig } from "../../lib/family/supabase.js";
+import { getProviderStatus } from "../../lib/family/providers.js";
+import { listAgents } from "../../lib/family/agents.js";
+
+export default async function handler(req, res) {
+  res.setHeader("Cache-Control", "no-store");
+
+  if (req.method !== "GET") {
+    return res.status(405).json({ error: "Method not allowed" });
+  }
+
+  const supabase = getSupabasePublicConfig();
+  const provider = getProviderStatus();
+
+  return res.status(200).json({
+    app: "family-assistant",
+    version: "0.1.0-preview",
+    authReady: Boolean(supabase.url && supabase.publishableKey),
+    supabaseUrl: supabase.url,
+    supabasePublishableKey: supabase.publishableKey,
+    provider: {
+      primary: provider.primary,
+      fallback: provider.fallback,
+      openaiReady: provider.openaiReady,
+      openaiModel: provider.openaiModel
+    },
+    agents: listAgents()
+  });
+}
