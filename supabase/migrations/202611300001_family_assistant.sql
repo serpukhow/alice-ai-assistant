@@ -208,7 +208,10 @@ using (
 drop policy if exists family_candidates_owner_select on public.family_memory_candidates;
 create policy family_candidates_owner_select on public.family_memory_candidates
 for select to authenticated
-using (user_id = auth.uid());
+using (
+  user_id = auth.uid()
+  or public.is_family_owner(family_id)
+);
 
 drop policy if exists family_candidates_owner_insert on public.family_memory_candidates;
 create policy family_candidates_owner_insert on public.family_memory_candidates
@@ -407,8 +410,11 @@ begin
   update public.family_memory_candidates
   set status = 'rejected', reviewed_at = now()
   where id = p_candidate_id
-    and user_id = auth.uid()
-    and status = 'pending';
+    and status = 'pending'
+    and (
+      user_id = auth.uid()
+      or public.is_family_owner(family_id)
+    );
 end;
 $$;
 
