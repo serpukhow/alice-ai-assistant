@@ -107,12 +107,10 @@ language sql
 stable
 security definer
 set search_path = public
-as $$
-  select exists (
+as 'select exists (
     select 1 from public.family_members fm
     where fm.family_id = p_family_id and fm.user_id = auth.uid()
-  );
-$$;
+  )';
 
 create or replace function public.is_family_owner(p_family_id uuid)
 returns boolean
@@ -120,12 +118,10 @@ language sql
 stable
 security definer
 set search_path = public
-as $$
-  select exists (
+as 'select exists (
     select 1 from public.family_members fm
-    where fm.family_id = p_family_id and fm.user_id = auth.uid() and fm.role = 'owner'
-  );
-$$;
+    where fm.family_id = p_family_id and fm.user_id = auth.uid() and fm.role = ''owner''
+  )';
 
 grant execute on function public.is_family_member(uuid) to authenticated;
 grant execute on function public.is_family_owner(uuid) to authenticated;
