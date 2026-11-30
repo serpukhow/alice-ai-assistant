@@ -219,7 +219,10 @@ $("auth-form").addEventListener("submit", async event => {
   try {
     const data = state.authMode === "login"
       ? await supabaseAuth("token?grant_type=password", { email, password })
-      : await supabaseAuth("signup", { email, password });
+      : await supabaseAuth(
+          "signup?redirect_to=" + encodeURIComponent(window.location.origin + "/family/"),
+          { email, password }
+        );
     const session = sessionFromAuth(data);
 
     if (!session) {
