@@ -500,7 +500,15 @@ function setConversationMode(mode) {
   $("voice-panel").classList.toggle("hidden", !voice);
   $("chat-form").classList.toggle("voice-active", voice);
   if (!voice) {
-    stopVoiceRecognition();
+    voiceFinalText = "";
+    if (voiceRecognition) {
+      voiceRecognition.onend = null;
+      try { voiceRecognition.stop(); } catch { /* recognition may already be stopped */ }
+      voiceRecognition = null;
+    }
+    $("voice-orb").classList.remove("listening");
+    $("voice-mic-button").textContent = "🎙";
+    $("voice-stop-button").disabled = true;
     if ("speechSynthesis" in window) window.speechSynthesis.cancel();
   } else {
     $("voice-status-title").textContent = "Голосовой режим";
@@ -593,6 +601,14 @@ document.querySelectorAll("[data-prompt]").forEach(button => {
 $("new-chat").addEventListener("click", newChat);
 
 function showView(view) {
+  if (view !== "chat" && state.conversationMode === "voice") {
+    if (voiceRecognition) {
+      voiceRecognition.onend = null;
+      try { voiceRecognition.stop(); } catch { /* already stopped */ }
+      voiceRecognition = null;
+    }
+    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+  }
   state.currentView = view;
   $("chat-view").classList.toggle("hidden", view !== "chat");
   $("memory-view").classList.toggle("hidden", view !== "memory");
