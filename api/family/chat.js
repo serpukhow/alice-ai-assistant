@@ -372,7 +372,12 @@ export default async function handler(req, res) {
       {
         method: "PATCH",
         headers: { Prefer: "return=minimal" },
-        body: JSON.stringify({ updated_at: new Date().toISOString() })
+        body: JSON.stringify({
+          updated_at: new Date().toISOString(),
+          mode: ["auto", "general", "tutor", "planner"].includes(body.mode)
+            ? body.mode
+            : conversation.mode
+        })
       }
     );
 
