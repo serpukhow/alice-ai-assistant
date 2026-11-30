@@ -52,7 +52,7 @@ async function loadMessages(token, conversationId, limit = 30) {
   const params = new URLSearchParams({
     select: "id,role,content,created_at",
     conversation_id: "eq." + conversationId,
-    order: "created_at.asc",
+    order: "created_at.desc",
     limit: String(limit)
   });
   const rows = await supabaseUserRequest(
@@ -60,7 +60,7 @@ async function loadMessages(token, conversationId, limit = 30) {
     token,
     { method: "GET" }
   );
-  return Array.isArray(rows) ? rows : [];
+  return Array.isArray(rows) ? rows.reverse() : [];
 }
 
 async function loadMemories(token, familyId) {
@@ -340,7 +340,8 @@ export default async function handler(req, res) {
     const answer = String(generated.answer || "").trim();
     if (!answer) throw new Error("AI returned an empty answer");
 
-    const savedMessages = await supabaseUserRequest(
+    const turnTimestamp = Date.now();
+    await supabaseUserRequest(
       "family_messages",
       token,
       {
@@ -352,14 +353,16 @@ export default async function handler(req, res) {
             family_id: membership.family_id,
             user_id: user.id,
             role: "user",
-            content: message
+            content: message,
+            created_at: new Date(turnTimestamp).toISOString()
           },
           {
             conversation_id: conversation.id,
             family_id: membership.family_id,
             user_id: user.id,
             role: "assistant",
-            content: answer
+            content: answer,
+            created_at: new Date(turnTimestamp + 1).toISOString()
           }
         ])
       }
