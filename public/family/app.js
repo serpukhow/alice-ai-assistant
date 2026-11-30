@@ -26,14 +26,29 @@ function toast(message) {
 
 function saveSession(value) {
   state.session = value;
-  if (value) sessionStorage.setItem("familyAssistantSession", JSON.stringify(value));
-  else sessionStorage.removeItem("familyAssistantSession");
+  try {
+    if (value) {
+      localStorage.setItem("familyAssistantSession", JSON.stringify(value));
+      sessionStorage.removeItem("familyAssistantSession");
+    } else {
+      localStorage.removeItem("familyAssistantSession");
+      sessionStorage.removeItem("familyAssistantSession");
+    }
+  } catch {
+    if (value) sessionStorage.setItem("familyAssistantSession", JSON.stringify(value));
+  }
 }
 
 function readSession() {
   try {
-    const value = JSON.parse(sessionStorage.getItem("familyAssistantSession") || "null");
-    return value?.access_token ? value : null;
+    const stored = localStorage.getItem("familyAssistantSession") ||
+      sessionStorage.getItem("familyAssistantSession") || "null";
+    const value = JSON.parse(stored);
+    if (value?.access_token) {
+      try { localStorage.setItem("familyAssistantSession", JSON.stringify(value)); } catch {}
+      return value;
+    }
+    return null;
   } catch {
     return null;
   }
@@ -195,7 +210,7 @@ async function afterLogin() {
   }
   showWorkspace();
   await loadConversationList();
-  const savedId = sessionStorage.getItem("familyAssistantConversation");
+  const savedId = localStorage.getItem("familyAssistantConversation");
   if (savedId) {
     try { await openConversation(savedId); }
     catch { newChat(); }
@@ -373,7 +388,7 @@ function renderWelcome() {
 
 function newChat() {
   state.conversationId = null;
-  sessionStorage.removeItem("familyAssistantConversation");
+  localStorage.removeItem("familyAssistantConversation");
   $("chat-messages").replaceChildren();
   renderWelcome();
   $("chat-agent-label").textContent = "Семейный помощник";
@@ -401,7 +416,7 @@ async function loadConversationList() {
 async function openConversation(id) {
   const data = await api("/api/family/chat?conversationId=" + encodeURIComponent(id));
   state.conversationId = data.conversation.id;
-  sessionStorage.setItem("familyAssistantConversation", state.conversationId);
+  localStorage.setItem("familyAssistantConversation", state.conversationId);
   $("chat-messages").replaceChildren();
   if (!data.messages?.length) renderWelcome();
   (data.messages || []).forEach(item => {
@@ -454,7 +469,7 @@ async function sendChatMessage(rawMessage) {
     });
     typing.remove();
     state.conversationId = data.conversationId;
-    sessionStorage.setItem("familyAssistantConversation", state.conversationId);
+    localStorage.setItem("familyAssistantConversation", state.conversationId);
     addMessage("assistant", data.answer, data.agent?.label || "Помощник");
     $("chat-agent-label").textContent = data.agent?.label || "Семейный помощник";
     $("last-provider").textContent = "Ответ: " + data.provider;
@@ -489,6 +504,9 @@ $("chat-form").addEventListener("submit", async event => {
 state.conversationMode = "text";
 let voiceRecognition = null;
 let voiceFinalText = "";
+let voiceRecorder = null;
+let voiceStream = null;
+let voiceChunks = [];
 
 function setConversationMode(mode) {
   state.conversationMode = mode;
@@ -520,69 +538,109 @@ function stopVoiceRecognition() {
   if (voiceRecognition) {
     try { voiceRecognition.stop(); } catch { /* recognition may already be stopped */ }
   }
+  if (voiceRecorder && voiceRecorder.state !== "inactive") {
+    voiceRecorder.stop();
+  } else {
+    if (voiceStream) voiceStream.getTracks().forEach(track => track.stop());
+    voiceStream = null;
+  }
   $("voice-orb").classList.remove("listening");
   $("voice-mic-button").textContent = "🎙";
   $("voice-stop-button").disabled = true;
+}
+
+function blobToBase64(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Не удалось прочитать запись."));
+    reader.onload = () => resolve(String(reader.result || "").split(",")[1] || "");
+    reader.readAsDataURL(blob);
+  });
+}
+
+async function startRecordedVoice() {
+  if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
+    throw new Error("Запись голоса не поддерживается этим браузером. Обнови браузер или используй текстовый чат.");
+  }
+  voiceStream = await navigator.mediaDevices.getUserMedia({ audio: {
+    echoCancellation: true, noiseSuppression: true, autoGainControl: true
+  }});
+  const candidates = ["audio/mp4", "audio/webm;codecs=opus", "audio/webm"];
+  const mimeType = candidates.find(type => MediaRecorder.isTypeSupported?.(type));
+  voiceChunks = [];
+  voiceRecorder = mimeType
+    ? new MediaRecorder(voiceStream, { mimeType })
+    : new MediaRecorder(voiceStream);
+  voiceRecorder.ondataavailable = event => {
+    if (event.data?.size) voiceChunks.push(event.data);
+  };
+  voiceRecorder.onerror = () => {
+    $("voice-status-title").textContent = "Ошибка записи";
+    $("voice-status-text").textContent = "Не удалось записать голос. Проверь разрешение на микрофон.";
+    stopVoiceRecognition();
+  };
+  voiceRecorder.onstop = async () => {
+    const blob = new Blob(voiceChunks, { type: voiceRecorder?.mimeType || mimeType || "audio/mp4" });
+    if (voiceStream) voiceStream.getTracks().forEach(track => track.stop());
+    voiceStream = null;
+    voiceRecorder = null;
+    voiceChunks = [];
+    $("voice-orb").classList.remove("listening");
+    $("voice-mic-button").textContent = "🎙";
+    $("voice-stop-button").disabled = true;
+    if (!blob.size) {
+      $("voice-status-title").textContent = "Запись пустая";
+      $("voice-status-text").textContent = "Нажми на микрофон и попробуй ещё раз.";
+      return;
+    }
+    if (blob.size > 8 * 1024 * 1024) {
+      $("voice-status-title").textContent = "Запись слишком длинная";
+      $("voice-status-text").textContent = "Сократи голосовое сообщение и попробуй ещё раз.";
+      return;
+    }
+    try {
+      $("voice-status-title").textContent = "Распознаю речь…";
+      $("voice-status-text").textContent = "Отправляю запись помощнику.";
+      const audioBase64 = await blobToBase64(blob);
+      const data = await api("/api/family/transcribe", {
+        method: "POST",
+        body: JSON.stringify({ audioBase64, mimeType: blob.type || mimeType || "audio/mp4" })
+      });
+      const transcript = String(data.transcript || "").trim();
+      if (!transcript) throw new Error("Не удалось разобрать речь. Попробуй сказать ещё раз.");
+      $("voice-status-text").textContent = transcript;
+      await sendChatMessage(transcript);
+    } catch (error) {
+      $("voice-status-title").textContent = "Не удалось обработать голос";
+      $("voice-status-text").textContent = error.message || "Попробуй ещё раз.";
+    }
+  };
+  voiceRecorder.start();
+  $("voice-orb").classList.add("listening");
+  $("voice-mic-button").textContent = "●";
+  $("voice-stop-button").disabled = false;
+  $("voice-status-title").textContent = "Слушаю…";
+  $("voice-status-text").textContent = "Говори, затем нажми «Остановить».";
 }
 
 $("text-mode-button").addEventListener("click", () => setConversationMode("text"));
 $("voice-mode-button").addEventListener("click", () => setConversationMode("voice"));
 $("voice-stop-button").addEventListener("click", stopVoiceRecognition);
 
-$("voice-mic-button").addEventListener("click", () => {
-  const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!Recognition) {
-    $("voice-status-title").textContent = "Голосовой ввод недоступен";
-    $("voice-status-text").textContent = "Этот браузер не поддерживает распознавание речи. Можно воспользоваться микрофоном на клавиатуре или переключиться на текст.";
-    $("voice-support-note").textContent = "Озвучивание ответов работает отдельно, если браузер поддерживает синтез речи.";
-    return;
-  }
-  if (state.busy) return;
+$("voice-mic-button").addEventListener("click", async () => {
+  if (state.busy || voiceRecorder?.state === "recording") return;
   if ("speechSynthesis" in window) window.speechSynthesis.cancel();
-  voiceFinalText = "";
-  voiceRecognition = new Recognition();
-  voiceRecognition.lang = "ru-RU";
-  voiceRecognition.interimResults = true;
-  voiceRecognition.continuous = false;
-  voiceRecognition.onstart = () => {
-    $("voice-orb").classList.add("listening");
-    $("voice-mic-button").textContent = "●";
-    $("voice-stop-button").disabled = false;
-    $("voice-status-title").textContent = "Слушаю…";
-    $("voice-status-text").textContent = "Говори, я распознаю речь.";
-  };
-  voiceRecognition.onresult = event => {
-    let interim = "";
-    for (let i = event.resultIndex; i < event.results.length; i += 1) {
-      const phrase = event.results[i][0].transcript;
-      if (event.results[i].isFinal) voiceFinalText += phrase + " ";
-      else interim += phrase;
-    }
-    $("voice-status-text").textContent = (voiceFinalText + interim).trim() || "Слушаю…";
-  };
-  voiceRecognition.onerror = event => {
-    $("voice-status-title").textContent = "Не удалось распознать речь";
-    $("voice-status-text").textContent = event.error === "not-allowed"
-      ? "Разреши доступ к микрофону в настройках браузера."
-      : "Попробуй ещё раз или воспользуйся диктовкой клавиатуры.";
-  };
-  voiceRecognition.onend = async () => {
-    const message = voiceFinalText.trim();
-    stopVoiceRecognition();
-    voiceRecognition = null;
-    if (message) {
-      $("voice-status-title").textContent = "Обрабатываю вопрос…";
-      $("voice-status-text").textContent = message;
-      await sendChatMessage(message);
-    } else if ($("voice-status-title").textContent === "Слушаю…") {
-      $("voice-status-title").textContent = "Не расслышал";
-      $("voice-status-text").textContent = "Нажми на микрофон и попробуй ещё раз.";
-    }
-  };
-  try { voiceRecognition.start(); }
-  catch {
-    $("voice-status-title").textContent = "Микрофон не запустился";
-    $("voice-status-text").textContent = "Проверь разрешение на микрофон и попробуй ещё раз.";
+  $("voice-status-title").textContent = "Запрашиваю микрофон…";
+  $("voice-status-text").textContent = "Разреши доступ к микрофону, если браузер спросит.";
+  try {
+    await startRecordedVoice();
+  } catch (error) {
+    $("voice-status-title").textContent = "Микрофон недоступен";
+    $("voice-status-text").textContent = error.name === "NotAllowedError"
+      ? "Разреши доступ к микрофону для этого сайта в настройках браузера."
+      : (error.message || "Проверь разрешение на микрофон и попробуй ещё раз.");
+    if (voiceStream) voiceStream.getTracks().forEach(track => track.stop());
+    voiceStream = null;
   }
 });
 
@@ -797,7 +855,7 @@ async function signOut() {
   saveSession(null);
   state.profile = null;
   state.conversationId = null;
-  sessionStorage.removeItem("familyAssistantConversation");
+  localStorage.removeItem("familyAssistantConversation");
   showAuth();
 }
 
