@@ -16,7 +16,10 @@ export default async function handler(req, res) {
     app: "family-assistant",
     version: "0.1.0-preview",
     authReady: Boolean(supabase.url && supabase.publishableKey),
-    phoneLoginReady: Boolean(process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY),
+    passwordLoginReady: Boolean(
+      (process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY) &&
+      String(process.env.FAMILY_SHARED_PASSWORD || "").length >= 12
+    ),
     supabaseUrl: supabase.url,
     supabasePublishableKey: supabase.publishableKey,
     provider: {
