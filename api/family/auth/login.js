@@ -1,3 +1,5 @@
+import { timingSafeEqual } from "node:crypto";
+
 const ADMIN_KEY =
   process.env.SUPABASE_SECRET_KEY ||
   process.env.SUPABASE_SERVICE_ROLE_KEY ||
@@ -139,6 +141,17 @@ export default async function handler(req, res) {
 
     if (!password || password.length > 128) {
       return res.status(400).json({ error: "Введи общий пароль семьи." });
+    }
+
+    // Reject a wrong shared password before creating or binding a Supabase user.
+    const suppliedPassword = Buffer.from(password, "utf8");
+    const configuredPassword = Buffer.from(sharedPassword, "utf8");
+    const passwordMatches =
+      suppliedPassword.length === configuredPassword.length &&
+      timingSafeEqual(suppliedPassword, configuredPassword);
+
+    if (!passwordMatches) {
+      return res.status(401).json({ error: "Неверный номер или пароль." });
     }
 
     const allowlistUrl = new URL(url + "/rest/v1/family_phone_allowlist");
