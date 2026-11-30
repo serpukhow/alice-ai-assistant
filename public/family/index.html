@@ -14,29 +14,30 @@
   <div class="app-shell">
     <section id="auth-view" class="auth-view">
       <div class="auth-card">
-        <div class="brand-mark">С</div>
-        <p class="eyebrow">ВАША СЕМЕЙНАЯ СРЕДА</p>
-        <h1>Семейный помощник</h1>
-        <p class="muted">Общайтесь, учитесь и сохраняйте важное. У каждого — своя приватная история.</p>
-        <div class="auth-tabs" role="tablist" aria-label="Вход или регистрация">
-          <button class="auth-tab active" id="login-tab" type="button">Войти</button>
-          <button class="auth-tab" id="signup-tab" type="button">Создать аккаунт</button>
+        <div class="brand-mark crest-mark">
+          <img src="https://upload.wikimedia.org/wikipedia/commons/b/b3/POL_COA_Gli%C5%84ski_knazi.png" alt="Родовой герб князей Глинских">
         </div>
+        <p class="eyebrow">ЗАКРЫТОЕ СЕМЕЙНОЕ ПРОСТРАНСТВО</p>
+        <h1>Семейный помощник</h1>
+        <p class="muted">Вход по номеру телефона. Доступ открыт только четырём заранее добавленным номерам семьи.</p>
         <form id="auth-form" class="stack">
-          <label for="auth-email">Электронная почта</label>
-          <input id="auth-email" type="email" autocomplete="email" required placeholder="name@example.com">
-          <label for="auth-password">Пароль</label>
-          <input id="auth-password" type="password" autocomplete="current-password" minlength="8" required placeholder="Не менее 8 символов">
-          <button class="primary-btn" id="auth-submit" type="submit">Войти</button>
+          <label for="auth-phone">Номер телефона</label>
+          <input id="auth-phone" type="tel" inputmode="tel" autocomplete="tel" required placeholder="+7 900 000-00-00">
+          <div id="otp-step" class="otp-step hidden">
+            <label for="auth-otp">Код подтверждения</label>
+            <input id="auth-otp" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="6 цифр">
+          </div>
+          <button class="primary-btn" id="auth-submit" type="submit">Получить код</button>
+          <button class="text-btn hidden" id="change-phone" type="button">Изменить номер</button>
         </form>
         <p id="auth-message" class="form-message" aria-live="polite"></p>
-        <p class="tiny muted">Тестовая версия. Для регистрации может потребоваться подтверждение почты.</p>
+        <p class="tiny muted">Новые аккаунты создаются только после подтверждения одного из четырёх разрешённых номеров.</p>
       </div>
     </section>
 
     <section id="setup-view" class="setup-view hidden">
       <div class="setup-card">
-        <div class="brand-mark">С</div>
+        <div class="brand-mark crest-mark"><img src="https://upload.wikimedia.org/wikipedia/commons/b/b3/POL_COA_Gli%C5%84ski_knazi.png" alt="Герб князей Глинских"></div>
         <p class="eyebrow">ПЕРВЫЙ ШАГ</p>
         <h1>Подключим семью</h1>
         <p class="muted">Создай семейное пространство или присоединись по приглашению. Личные диалоги останутся доступными только их владельцам.</p>
@@ -66,7 +67,7 @@
     <section id="workspace-view" class="workspace hidden">
       <aside id="sidebar" class="sidebar">
         <div class="side-brand">
-          <div class="brand-mark small">С</div>
+          <div class="brand-mark crest-mark small"><img src="https://upload.wikimedia.org/wikipedia/commons/b/b3/POL_COA_Gli%C5%84ski_knazi.png" alt="Герб князей Глинских"></div>
           <div><strong>Семейный помощник</strong><span>личное пространство</span></div>
         </div>
         <div class="profile-chip">
@@ -164,7 +165,7 @@
         </section>
 
         <footer class="app-footer">
-          <span>Тестовая версия · данные семейных профилей разделены</span>
+          <span>Тестовая версия · доступ по 4 номерам</span><a class="crest-credit" href="https://commons.wikimedia.org/wiki/File:POL_COA_Gli%C5%84ski_knazi.png" target="_blank" rel="noopener noreferrer">Герб: Krutyvuss · CC BY-SA 4.0</a>
           <span id="last-provider"></span>
         </footer>
       </main>
