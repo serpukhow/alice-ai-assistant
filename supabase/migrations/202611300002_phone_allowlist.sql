@@ -28,6 +28,9 @@ set search_path = public
 as $family_group$
 begin
   perform pg_advisory_xact_lock(74102026);
+  if (select count(*) from public.family_phone_allowlist) <> 4 then
+    raise exception 'Add exactly four approved phone numbers before creating the family space';
+  end if;
   if exists (select 1 from public.family_groups) then
     raise exception 'The family space already exists. Join it using an invitation.';
   end if;
