@@ -508,6 +508,8 @@ async function loadMemories() {
       remove.type = "button";
       remove.className = "delete-memory";
       remove.textContent = "Удалить";
+      remove.hidden = memory.visibility === "shared" &&
+        state.profile?.membership?.role !== "owner";
       remove.addEventListener("click", () => deleteMemory(memory.id));
       side.append(tag, remove);
       card.append(main, side);
@@ -528,7 +530,7 @@ async function loadMemories() {
         strong.textContent = candidate.content;
         const meta = document.createElement("div");
         meta.className = "memory-meta";
-        meta.textContent = "Пока видно только тебе. После подтверждения станет общим семейным фактом.";
+        meta.textContent = "Предложение для общей памяти. До подтверждения оно не используется в беседах других участников.";
         main.append(strong, meta);
         const actions = document.createElement("div");
         actions.className = "candidate-actions";
