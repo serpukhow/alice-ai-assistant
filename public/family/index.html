@@ -100,17 +100,33 @@
 
         <section id="chat-view" class="content-view chat-view">
           <div class="chat-toolbar">
-            <div class="mode-control">
-              <label for="agent-mode">Режим</label>
-              <select id="agent-mode">
-                <option value="auto">Автоматически</option>
-                <option value="general">Общение</option>
-                <option value="tutor">Помощь с учёбой</option>
-                <option value="planner">Планирование</option>
-              </select>
+            <div class="chat-toolbar-left">
+              <div class="mode-control">
+                <label for="agent-mode">Помощник</label>
+                <select id="agent-mode">
+                  <option value="auto">Автоматически</option>
+                  <option value="general">Общение</option>
+                  <option value="tutor">Помощь с учёбой</option>
+                  <option value="planner">Планирование</option>
+                </select>
+              </div>
+              <span id="chat-agent-label" class="agent-label">Семейный помощник</span>
             </div>
-            <span id="chat-agent-label" class="agent-label">Семейный помощник</span>
+            <div class="conversation-mode" role="group" aria-label="Режим общения">
+              <button id="text-mode-button" class="mode-tab active" type="button" aria-pressed="true">Текст</button>
+              <button id="voice-mode-button" class="mode-tab" type="button" aria-pressed="false">Голос</button>
+            </div>
           </div>
+          <section id="voice-panel" class="voice-panel hidden" aria-live="polite">
+            <div class="voice-orb" id="voice-orb"><span>✦</span></div>
+            <h2 id="voice-status-title">Голосовой режим</h2>
+            <p id="voice-status-text">Нажми на микрофон и задай вопрос голосом.</p>
+            <div class="voice-actions">
+              <button id="voice-mic-button" class="voice-mic-button" type="button" aria-label="Начать голосовой ввод">🎙</button>
+              <button id="voice-stop-button" class="voice-stop-button" type="button" disabled>Остановить</button>
+            </div>
+            <p id="voice-support-note" class="voice-support-note">Ответы будут озвучиваться голосом. Доступность голосового ввода зависит от браузера.</p>
+          </section>
           <div id="chat-messages" class="chat-messages" aria-live="polite">
             <div class="welcome-card" id="welcome-card">
               <div class="welcome-icon">✦</div>
