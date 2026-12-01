@@ -1,4 +1,4 @@
-const CACHE_NAME = "family-assistant-shell-v11";
+const CACHE_NAME = "family-assistant-shell-v12";
 const APP_SHELL = [
   "/family/",
   "/family/index.html",

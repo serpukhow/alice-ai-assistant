@@ -122,7 +122,7 @@
 .push-toggle:disabled{opacity:.55;cursor:not-allowed}
 @media(max-width:650px){.group-chat-head-actions{gap:6px}.push-toggle{font-size:9px;padding:7px 8px;white-space:normal;max-width:145px}}
 
-/* Put the send button inside the message field, pinned to the right. */
+/* Grid-overlap messenger composer: send button stays inside the field, right aligned. */
 #group-chat-form.group-chat-composer{
   display:block !important;
   width:100% !important;
@@ -133,23 +133,27 @@
   background:transparent !important;
   box-shadow:none !important;
 }
-.group-chat-input-shell{
-  position:relative !important;
-  display:block !important;
+#group-chat-form .group-chat-input-shell{
+  display:grid !important;
+  grid-template-columns:minmax(0,1fr) max-content !important;
+  grid-template-rows:minmax(56px,auto) !important;
+  align-items:center !important;
   width:100% !important;
   min-width:0 !important;
-  min-height:56px !important;
-  overflow:hidden;
   box-sizing:border-box !important;
-  background:#fff;
+  overflow:hidden;
   border:1px solid #e1e7f0;
   border-radius:17px;
+  background:#fff;
   padding:0 !important;
   box-shadow:0 8px 28px rgba(31,53,91,.05);
 }
-.group-chat-input-shell > #group-chat-input{
+#group-chat-form .group-chat-input-shell > #group-chat-input{
+  grid-column:1 / 3 !important;
+  grid-row:1 !important;
   display:block !important;
   position:relative !important;
+  z-index:1;
   width:100% !important;
   min-width:0 !important;
   max-width:100% !important;
@@ -168,34 +172,39 @@
   font-size:13px;
   line-height:1.5;
 }
-.group-chat-input-shell > #group-chat-input:focus{
+#group-chat-form .group-chat-input-shell > #group-chat-input:focus{
   border:0 !important;
   box-shadow:none !important;
 }
-.group-chat-input-shell > #group-chat-input::placeholder{color:#a3adbd}
-.group-chat-input-shell > #group-chat-send{
-  position:absolute !important;
-  z-index:2;
-  right:8px !important;
-  bottom:8px !important;
-  top:auto !important;
+#group-chat-form .group-chat-input-shell > #group-chat-input::placeholder{color:#a3adbd}
+#group-chat-form .group-chat-input-shell > #group-chat-send{
+  grid-column:2 !important;
+  grid-row:1 !important;
+  position:relative !important;
+  z-index:2 !important;
+  inset:auto !important;
   display:inline-flex !important;
-  align-items:center;
-  justify-content:center;
-  width:auto !important;
+  align-self:center !important;
+  justify-self:end !important;
+  width:max-content !important;
   min-width:88px !important;
   max-width:none !important;
   min-height:38px !important;
-  margin:0 !important;
+  margin:0 8px 0 0 !important;
   padding:0 11px !important;
   white-space:nowrap !important;
   box-sizing:border-box !important;
   border-radius:11px;
 }
 @media(max-width:420px){
-  .group-chat-composer{margin-bottom:8px !important}
-  .group-chat-input-shell > #group-chat-input{padding-right:100px !important}
-  .group-chat-input-shell > #group-chat-send{right:7px !important;bottom:7px !important;min-width:80px !important;padding:0 9px !important;font-size:10px}
+  #group-chat-form.group-chat-composer{margin-bottom:8px !important}
+  #group-chat-form .group-chat-input-shell > #group-chat-input{padding-right:100px !important}
+  #group-chat-form .group-chat-input-shell > #group-chat-send{
+    min-width:80px !important;
+    margin-right:7px !important;
+    padding:0 9px !important;
+    font-size:10px;
+  }
 }
 
 /* Startup retry stays within the loading screen; it must not suggest a new login. */
