@@ -28,34 +28,111 @@ function toast(message) {
   toast.timer = window.setTimeout(() => node.classList.remove("show"), 2600);
 }
 
-function saveSession(value) {
-  state.session = value;
-  try {
-    if (value) {
-      localStorage.setItem("familyAssistantSession", JSON.stringify(value));
-      sessionStorage.removeItem("familyAssistantSession");
-    } else {
-      localStorage.removeItem("familyAssistantSession");
-      sessionStorage.removeItem("familyAssistantSession");
+const SESSION_STORAGE_KEY = "familyAssistantSession";
+const SESSION_DB_NAME = "family-assistant-auth";
+const SESSION_DB_STORE = "sessions";
+
+function sessionDbRequest(mode, value) {
+  return new Promise((resolve, reject) => {
+    if (!("indexedDB" in window)) {
+      reject(new Error("IndexedDB недоступна"));
+      return;
     }
+    const opening = indexedDB.open(SESSION_DB_NAME, 1);
+    opening.onupgradeneeded = () => {
+      const db = opening.result;
+      if (!db.objectStoreNames.contains(SESSION_DB_STORE)) {
+        db.createObjectStore(SESSION_DB_STORE);
+      }
+    };
+    opening.onerror = () => reject(opening.error || new Error("Не удалось открыть хранилище сессии"));
+    opening.onsuccess = () => {
+      const db = opening.result;
+      let transaction;
+      try {
+        transaction = db.transaction(SESSION_DB_STORE, mode === "get" ? "readonly" : "readwrite");
+        const store = transaction.objectStore(SESSION_DB_STORE);
+        const request = mode === "get"
+          ? store.get("current")
+          : mode === "put"
+            ? store.put(value, "current")
+            : store.delete("current");
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error || new Error("Ошибка хранилища сессии"));
+        transaction.oncomplete = () => db.close();
+        transaction.onerror = () => {
+          db.close();
+          reject(transaction.error || new Error("Не удалось сохранить сессию"));
+        };
+      } catch (error) {
+        db.close();
+        reject(error);
+      }
+    };
+  });
+}
+
+async function saveSession(value) {
+  state.session = value;
+  if (!value) {
+    try { localStorage.removeItem(SESSION_STORAGE_KEY); } catch {}
+    try { sessionStorage.removeItem(SESSION_STORAGE_KEY); } catch {}
+    try { await sessionDbRequest("delete"); } catch {}
+    return;
+  }
+
+  const serialized = JSON.stringify(value);
+  try {
+    localStorage.setItem(SESSION_STORAGE_KEY, serialized);
+    try { sessionStorage.removeItem(SESSION_STORAGE_KEY); } catch {}
+    return;
   } catch {
-    if (value) sessionStorage.setItem("familyAssistantSession", JSON.stringify(value));
+    // Continue with IndexedDB, which is persistent across browser restarts.
+  }
+
+  try {
+    await sessionDbRequest("put", value);
+    return;
+  } catch {
+    // Last-resort fallback for browsers that block persistent storage.
+  }
+
+  try {
+    sessionStorage.setItem(SESSION_STORAGE_KEY, serialized);
+  } catch {
+    throw new Error("Браузер не разрешил сохранить вход. Проверь настройки приватности браузера.");
   }
 }
 
-function readSession() {
-  try {
-    const stored = localStorage.getItem("familyAssistantSession") ||
-      sessionStorage.getItem("familyAssistantSession") || "null";
-    const value = JSON.parse(stored);
-    if (value?.access_token) {
-      try { localStorage.setItem("familyAssistantSession", JSON.stringify(value)); } catch {}
-      return value;
+async function readSession() {
+  let value = null;
+  for (const storage of [localStorage, sessionStorage]) {
+    try {
+      const stored = storage.getItem(SESSION_STORAGE_KEY);
+      if (!stored) continue;
+      const parsed = JSON.parse(stored);
+      if (parsed?.access_token && parsed?.refresh_token) {
+        value = parsed;
+        break;
+      }
+    } catch {
+      // Try the next available storage.
     }
-    return null;
-  } catch {
-    return null;
   }
+
+  if (!value) {
+    try {
+      const stored = await sessionDbRequest("get");
+      if (stored?.access_token && stored?.refresh_token) value = stored;
+    } catch {
+      // Storage may be disabled by the browser.
+    }
+  }
+
+  if (value) {
+    try { localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(value)); } catch {}
+  }
+  return value;
 }
 
 async function loadConfig() {
@@ -95,7 +172,10 @@ async function supabaseAuth(path, payload) {
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
-    throw new Error(data.msg || data.message || data.error_description || "Ошибка авторизации.");
+    const error = new Error(data.msg || data.message || data.error_description || "Ошибка авторизации.");
+    error.statusCode = response.status;
+    error.authCode = data.error || data.code || "";
+    throw error;
   }
   return data;
 }
@@ -110,14 +190,24 @@ function sessionFromAuth(data) {
   };
 }
 
+function isInvalidRefreshToken(error) {
+  const details = (String(error?.authCode || "") + " " + String(error?.message || "")).toLowerCase();
+  return [400, 401].includes(Number(error?.statusCode)) &&
+    /(refresh|token|grant|session|expired|invalid|not found)/.test(details);
+}
+
 async function refreshSession() {
-  if (!state.session?.refresh_token) throw new Error("Сессия истекла. Войди снова.");
+  if (!state.session?.refresh_token) {
+    const error = new Error("Сохранённая сессия не содержит ключ обновления.");
+    error.sessionInvalid = true;
+    throw error;
+  }
   const data = await supabaseAuth("token?grant_type=refresh_token", {
     refresh_token: state.session.refresh_token
   });
   const next = sessionFromAuth(data);
   if (!next) throw new Error("Не удалось обновить сессию.");
-  saveSession(next);
+  await saveSession(next);
   return next;
 }
 
@@ -149,13 +239,17 @@ async function api(path, options = {}) {
       session = await refreshSession();
       response = await send(session);
       data = await response.json().catch(() => ({}));
-    } catch {
-      saveSession(null);
-      showAuth();
-      throw new Error("Сессия истекла. Войди снова.");
+    } catch (error) {
+      if (error.sessionInvalid || isInvalidRefreshToken(error)) {
+        await saveSession(null);
+        showAuth();
+        throw new Error("Сессия истекла. Войди снова.");
+      }
+      // A temporary network or Supabase outage must never erase a valid saved session.
+      throw new Error("Не удалось восстановить сохранённый вход. Проверь подключение и попробуй ещё раз.");
     }
     if (response.status === 401) {
-      saveSession(null);
+      await saveSession(null);
       showAuth();
       throw new Error("Сессия истекла. Войди снова.");
     }
@@ -285,7 +379,7 @@ $("auth-form").addEventListener("submit", async event => {
       throw new Error("Supabase не вернул сессию. Проверь настройки авторизации.");
     }
 
-    saveSession(session);
+    await saveSession(session);
     $("auth-password").value = "";
     await afterLogin();
   } catch (error) {
@@ -1148,7 +1242,7 @@ async function signOut() {
       });
     }
   } catch { /* Local session is still cleared. */ }
-  saveSession(null);
+  await saveSession(null);
   state.profile = null;
   state.conversationId = null;
   localStorage.removeItem("familyAssistantConversation");
@@ -1168,18 +1262,25 @@ $("setup-signout").addEventListener("click", signOut);
 async function start() {
   try {
     await loadConfig();
-    state.session = readSession();
+    state.session = await readSession();
 
     if (state.session) {
       try {
         await afterLogin();
         return;
       } catch (error) {
-        if (error.message?.includes("Supabase public key")) {
-          setMessage("auth-message", error.message);
-        } else {
-          saveSession(null);
+        if (!state.session) {
+          showAuth();
+          return;
         }
+        showAuth();
+        setMessage(
+          "auth-message",
+          "Не удалось проверить сохранённый вход. Данные сессии не удалены. Проверь интернет и повтори попытку.",
+          "info"
+        );
+        $("auth-submit").disabled = false;
+        return;
       }
     }
     showAuth();
