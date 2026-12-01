@@ -126,25 +126,37 @@ async function getValidSession() {
 }
 
 async function api(path, options = {}) {
-  const session = await getValidSession();
-  const response = await fetch(path, {
+  let session = await getValidSession();
+  const send = currentSession => fetch(path, {
     ...options,
     headers: {
       "Content-Type": "application/json",
-      Authorization: "Bearer " + session.access_token,
+      Authorization: "Bearer " + currentSession.access_token,
       ...(options.headers || {})
     },
     cache: "no-store"
   });
-  const data = await response.json().catch(() => ({}));
+
+  let response = await send(session);
+  let data = await response.json().catch(() => ({}));
 
   if (response.status === 401) {
-    try { await refreshSession(); } catch {
+    try {
+      session = await refreshSession();
+      response = await send(session);
+      data = await response.json().catch(() => ({}));
+    } catch {
+      saveSession(null);
+      showAuth();
+      throw new Error("Сессия истекла. Войди снова.");
+    }
+    if (response.status === 401) {
       saveSession(null);
       showAuth();
       throw new Error("Сессия истекла. Войди снова.");
     }
   }
+
   if (!response.ok) throw new Error(data.error || "Не удалось выполнить запрос.");
   return data;
 }
@@ -436,13 +448,66 @@ function labelForAgent(mode) {
   })[mode] || "Семейный помощник";
 }
 
+function prepareSpeechOutput() {
+  if (!("speechSynthesis" in window) || !("SpeechSynthesisUtterance" in window)) return;
+  try {
+    const synth = window.speechSynthesis;
+    synth.cancel();
+    const unlock = new SpeechSynthesisUtterance(" ");
+    unlock.lang = "ru-RU";
+    unlock.volume = 0;
+    synth.speak(unlock);
+    synth.cancel();
+    synth.resume();
+  } catch {
+    // Voice playback may be unavailable in some browsers.
+  }
+}
+
+function splitSpeechText(value, maxLength = 180) {
+  let remaining = String(value || "").replace(/\s+/g, " ").trim();
+  const chunks = [];
+  while (remaining.length > maxLength) {
+    let cut = Math.max(
+      remaining.lastIndexOf(". ", maxLength),
+      remaining.lastIndexOf("! ", maxLength),
+      remaining.lastIndexOf("? ", maxLength),
+      remaining.lastIndexOf("; ", maxLength)
+    );
+    if (cut < maxLength * 0.55) cut = remaining.lastIndexOf(" ", maxLength);
+    if (cut < 1) cut = maxLength;
+    chunks.push(remaining.slice(0, cut + 1).trim());
+    remaining = remaining.slice(cut + 1).trim();
+  }
+  if (remaining) chunks.push(remaining);
+  return chunks;
+}
+
 function speakAnswer(text) {
   if (!("speechSynthesis" in window) || !text) return;
-  window.speechSynthesis.cancel();
-  const utterance = new SpeechSynthesisUtterance(text);
-  utterance.lang = "ru-RU";
-  utterance.rate = 1;
-  window.speechSynthesis.speak(utterance);
+  const synth = window.speechSynthesis;
+  synth.cancel();
+  const chunks = splitSpeechText(text);
+  let index = 0;
+
+  const speakNext = () => {
+    if (index >= chunks.length) return;
+    const utterance = new SpeechSynthesisUtterance(chunks[index++]);
+    utterance.lang = "ru-RU";
+    utterance.rate = 1;
+    utterance.onend = () => {
+      if (index < chunks.length) speakNext();
+    };
+    utterance.onerror = event => {
+      if (event.error && !["canceled", "interrupted"].includes(event.error)) {
+        console.warn("Speech synthesis failed:", event.error);
+      }
+    };
+    synth.speak(utterance);
+  };
+
+  synth.resume();
+  speakNext();
 }
 
 async function sendChatMessage(rawMessage) {
@@ -630,7 +695,7 @@ $("voice-stop-button").addEventListener("click", stopVoiceRecognition);
 
 $("voice-mic-button").addEventListener("click", async () => {
   if (state.busy || voiceRecorder?.state === "recording") return;
-  if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+  prepareSpeechOutput();
   $("voice-status-title").textContent = "Запрашиваю микрофон…";
   $("voice-status-text").textContent = "Разреши доступ к микрофону, если браузер спросит.";
   try {
