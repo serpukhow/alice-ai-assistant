@@ -3,6 +3,9 @@
   "functions": {
     "api/alice.js": {
       "maxDuration": 5
+    },
+    "api/family/*.js": {
+      "maxDuration": 30
     }
   }
 }
