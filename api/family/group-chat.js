@@ -1,5 +1,4 @@
 import { waitUntil } from "@vercel/functions";
-import webPush from "web-push";
 import {
   getBearerToken,
   verifyUser,
@@ -78,6 +77,8 @@ async function sendFamilyPush({ familyId, senderId, message }) {
     );
     if (!trustedSubscriptions.length) return;
 
+    const webPushModule = await import("web-push");
+    const webPush = webPushModule.default || webPushModule;
     webPush.setVapidDetails(
       "https://alice-ai-assistant-1c7l.vercel.app",
       VAPID_PUBLIC_KEY,
