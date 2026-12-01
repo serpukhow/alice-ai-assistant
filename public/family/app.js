@@ -960,7 +960,6 @@ async function sendChatMessage(rawMessage) {
     storeConversationId(state.conversationId, state.chatCategory);
     addMessage("assistant", data.answer, data.agent?.label || "Помощник");
     $("chat-agent-label").textContent = data.agent?.label || "Семейный помощник";
-    $("last-provider").textContent = "Ответ: " + data.provider;
     if (state.conversationMode === "voice") speakAnswer(data.answer);
     if ($("voice-status-title")) $("voice-status-title").textContent = "Ответ готов";
     if ($("voice-status-text")) $("voice-status-text").textContent = "Можешь задать следующий вопрос.";

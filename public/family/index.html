@@ -18,8 +18,8 @@
         <div class="brand-mark crest-mark boot-mark">
           <img src="/family/mascot.svg" alt="">
         </div>
-        <p class="boot-message">Открываем семейное пространство</p>
-        <span class="boot-spinner" aria-hidden="true"></span>
+        <p id="boot-message" class="boot-message">Открываем семейное пространство</p>
+        <span id="boot-spinner" class="boot-spinner" aria-hidden="true"></span>
         <button id="boot-retry" class="secondary-btn hidden" type="button">Повторить подключение</button>
       </div>
     </section>
@@ -155,9 +155,9 @@
               </div>
             </div>
           </div>
-          <form id="chat-form" class="composer" style="display:flex;align-items:center;gap:8px;flex-wrap:nowrap">
-            <textarea id="chat-input" rows="1" maxlength="6000" placeholder="Напиши сообщение..." aria-label="Сообщение" style="flex:1 1 0;width:0;min-width:0;min-height:38px;margin:0;padding:8px 7px"></textarea>
-            <button id="send-button" class="send-btn" type="submit" aria-label="Отправить сообщение" style="flex:0 0 auto;align-self:center;white-space:nowrap;margin:0">Отправить <span>➤</span></button>
+          <form id="chat-form" class="composer composer-row">
+            <textarea id="chat-input" rows="1" maxlength="6000" placeholder="Напиши сообщение..." aria-label="Сообщение"></textarea>
+            <button id="send-button" class="send-btn" type="submit" aria-label="Отправить сообщение">Отправить <span>➤</span></button>
           </form>
         </section>
 
@@ -169,9 +169,9 @@
             </div>
           </div>
           <div id="group-chat-messages" class="group-chat-messages" aria-live="polite" aria-relevant="additions"></div>
-          <form id="group-chat-form" class="composer" style="display:flex;align-items:center;gap:8px;flex-wrap:nowrap">
-            <textarea id="group-chat-input" rows="1" maxlength="6000" placeholder="Напиши всей семье..." aria-label="Сообщение для семейного чата" style="flex:1 1 0;width:0;min-width:0;min-height:38px;margin:0;padding:8px 7px"></textarea>
-            <button id="group-chat-send" class="send-btn" type="submit" aria-label="Отправить сообщение" style="flex:0 0 auto;align-self:center;white-space:nowrap;margin:0">Отправить <span>➤</span></button>
+          <form id="group-chat-form" class="composer composer-row">
+            <textarea id="group-chat-input" rows="1" maxlength="6000" placeholder="Напиши всей семье..." aria-label="Сообщение для семейного чата"></textarea>
+            <button id="group-chat-send" class="send-btn" type="submit" aria-label="Отправить сообщение">Отправить <span>➤</span></button>
           </form>
         </section>
 
