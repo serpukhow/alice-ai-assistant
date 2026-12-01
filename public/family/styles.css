@@ -122,31 +122,44 @@
 .push-toggle:disabled{opacity:.55;cursor:not-allowed}
 @media(max-width:650px){.group-chat-head-actions{gap:6px}.push-toggle{font-size:9px;padding:7px 8px;white-space:normal;max-width:145px}}
 
-/* Keep the family chat input and send action on one messenger-style row. */
+/* Messenger-style family composer: textarea and button are direct flex children. */
 .group-chat-composer{
-  display:flex;
-  align-items:center;
-  gap:10px;
+  display:flex !important;
+  flex-direction:row !important;
+  flex-wrap:nowrap !important;
+  align-items:center !important;
+  justify-content:stretch;
+  gap:8px;
+  width:100%;
+  min-width:0;
+  box-sizing:border-box;
   padding:8px 10px;
 }
-.group-chat-composer textarea{
-  flex:1 1 auto;
+.group-chat-composer > #group-chat-input{
+  display:block;
+  flex:1 1 0%;
+  width:0;
   min-width:0;
-  width:auto;
+  max-width:none;
   min-height:40px;
   margin:0;
   padding:9px 5px;
+  box-sizing:border-box;
 }
-.group-chat-composer .composer-bottom{display:contents}
-.group-chat-composer .composer-bottom>span{display:none}
-.group-chat-composer .send-btn{
-  flex:0 0 auto;
-  align-self:center;
+.group-chat-composer > #group-chat-send{
+  display:inline-flex !important;
+  flex:0 0 auto !important;
+  align-items:center;
+  justify-content:center;
+  width:auto !important;
+  min-width:82px;
   min-height:40px;
-  padding:0 14px;
+  margin:0 !important;
+  padding:0 12px;
   white-space:nowrap;
+  box-sizing:border-box;
 }
 @media(max-width:420px){
   .group-chat-composer{gap:7px;padding:7px 8px}
-  .group-chat-composer .send-btn{padding:0 11px;font-size:10px}
+  .group-chat-composer > #group-chat-send{min-width:76px;padding:0 9px;font-size:10px}
 }
