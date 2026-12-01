@@ -172,11 +172,9 @@
             </div>
           </div>
           <div id="group-chat-messages" class="group-chat-messages" aria-live="polite" aria-relevant="additions"></div>
-          <form id="group-chat-form" class="group-chat-composer">
-            <div class="group-chat-input-shell">
-              <textarea id="group-chat-input" rows="1" maxlength="6000" placeholder="Напиши всей семье..." aria-label="Сообщение для семейного чата"></textarea>
-              <button id="group-chat-send" class="send-btn" type="submit" aria-label="Отправить сообщение">Отправить <span>➤</span></button>
-            </div>
+          <form id="group-chat-form" class="composer group-chat-composer" style="display:flex;align-items:center;gap:8px;flex-wrap:nowrap">
+            <textarea id="group-chat-input" rows="1" maxlength="6000" placeholder="Напиши всей семье..." aria-label="Сообщение для семейного чата" style="flex:1 1 0;width:0;min-width:0;min-height:38px;max-height:140px;margin:0;padding:8px 7px"></textarea>
+            <button id="group-chat-send" class="send-btn" type="submit" aria-label="Отправить сообщение" style="flex:0 0 auto;align-self:center;white-space:nowrap;margin:0">Отправить <span>➤</span></button>
           </form>
         </section>
 
