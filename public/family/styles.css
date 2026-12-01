@@ -107,3 +107,11 @@
 }
 
 .privacy-pill.group-mode{background:#f2f5fb;border-color:#e1e8f2;color:#64758f}
+
+
+/* Family message push notifications */
+.group-chat-head-actions{display:flex;align-items:center;gap:8px;flex:0 0 auto}
+.push-toggle{border:1px solid #dfe7f3;background:#f8faff;color:#536985;border-radius:10px;padding:8px 10px;font-size:10px;font-weight:800;white-space:nowrap}
+.push-toggle:hover:not(:disabled){border-color:#bfd0ee;color:var(--blue);background:#f1f5ff}
+.push-toggle:disabled{opacity:.55;cursor:not-allowed}
+@media(max-width:650px){.group-chat-head-actions{gap:6px}.push-toggle{font-size:9px;padding:7px 8px;white-space:normal;max-width:145px}}

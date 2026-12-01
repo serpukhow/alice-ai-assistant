@@ -1,3 +1,5 @@
+import { waitUntil } from "@vercel/functions";
+import webPush from "web-push";
 import {
   getBearerToken,
   verifyUser,
@@ -6,6 +8,13 @@ import {
 } from "../../lib/family/supabase.js";
 
 const MAX_MESSAGE_LENGTH = 6000;
+const SUPABASE_URL = String(process.env.SUPABASE_URL || "").replace(/\\/+$/, "");
+const ADMIN_KEY =
+  process.env.SUPABASE_SECRET_KEY ||
+  process.env.SUPABASE_SERVICE_ROLE_KEY ||
+  "";
+const VAPID_PUBLIC_KEY = String(process.env.VAPID_PUBLIC_KEY || "");
+const VAPID_PRIVATE_KEY = String(process.env.VAPID_PRIVATE_KEY || "");
 
 function safeError(res, error) {
   const status = Number(error?.statusCode) || 500;
@@ -17,6 +26,81 @@ function safeError(res, error) {
         ? "У этого профиля нет доступа к семейному чату."
         : "Не удалось выполнить запрос. Попробуй ещё раз."
   });
+}
+
+async function sendFamilyPush({ familyId, senderId, message }) {
+  if (!SUPABASE_URL || !ADMIN_KEY || !VAPID_PUBLIC_KEY || !VAPID_PRIVATE_KEY) return;
+
+  try {
+    const url = new URL(SUPABASE_URL + "/rest/v1/family_push_subscriptions");
+    url.searchParams.set("select", "id,user_id,endpoint,p256dh,auth");
+    url.searchParams.set("family_id", "eq." + familyId);
+    url.searchParams.set("user_id", "neq." + senderId);
+    url.searchParams.set("limit", "100");
+
+    const response = await fetch(url, {
+      headers: {
+        apikey: ADMIN_KEY,
+        Authorization: "Bearer " + ADMIN_KEY
+      },
+      signal: AbortSignal.timeout(7000)
+    });
+    if (!response.ok) {
+      console.error("Family push subscription lookup failed:", response.status);
+      return;
+    }
+
+    const subscriptions = await response.json().catch(() => []);
+    if (!Array.isArray(subscriptions) || !subscriptions.length) return;
+
+    webPush.setVapidDetails(
+      "https://alice-ai-assistant-1c7l.vercel.app",
+      VAPID_PUBLIC_KEY,
+      VAPID_PRIVATE_KEY
+    );
+
+    const payload = JSON.stringify({
+      title: "Семейный чат",
+      body: (String(message.sender_name || "Участник семьи") + ": " +
+        String(message.content || "")).slice(0, 150),
+      icon: "/family/icon-192.png",
+      badge: "/family/icon-192.png",
+      tag: "family-message-" + String(message.id || Date.now()),
+      url: "/family/?view=group-chat"
+    });
+
+    await Promise.allSettled(subscriptions.map(async item => {
+      try {
+        await webPush.sendNotification(
+          {
+            endpoint: item.endpoint,
+            keys: { p256dh: item.p256dh, auth: item.auth }
+          },
+          payload,
+          { TTL: 120, urgency: "high", timeout: 7000 }
+        );
+      } catch (error) {
+        const status = Number(error?.statusCode || error?.status);
+        if (status === 404 || status === 410) {
+          const removeUrl = new URL(SUPABASE_URL + "/rest/v1/family_push_subscriptions");
+          removeUrl.searchParams.set("id", "eq." + item.id);
+          await fetch(removeUrl, {
+            method: "DELETE",
+            headers: {
+              apikey: ADMIN_KEY,
+              Authorization: "Bearer " + ADMIN_KEY,
+              Prefer: "return=minimal"
+            },
+            signal: AbortSignal.timeout(5000)
+          }).catch(() => {});
+        } else {
+          console.error("Family push delivery failed:", status || "unknown");
+        }
+      }
+    }));
+  } catch (error) {
+    console.error("Family push delivery error:", error?.name || "Error");
+  }
 }
 
 export default async function handler(req, res) {
@@ -69,9 +153,16 @@ export default async function handler(req, res) {
       }
     );
 
-    return res.status(201).json({
-      message: Array.isArray(rows) ? rows[0] || null : null
-    });
+    const message = Array.isArray(rows) ? rows[0] || null : null;
+    if (message) {
+      waitUntil(sendFamilyPush({
+        familyId: membership.family_id,
+        senderId: user.id,
+        message
+      }));
+    }
+
+    return res.status(201).json({ message });
   } catch (error) {
     return safeError(res, error);
   }

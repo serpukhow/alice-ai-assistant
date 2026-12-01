@@ -22,6 +22,8 @@ export default async function handler(req, res) {
     ),
     supabaseUrl: supabase.url,
     supabasePublishableKey: supabase.publishableKey,
+    pushReady: Boolean(process.env.VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY),
+    webPushPublicKey: process.env.VAPID_PUBLIC_KEY || "",
     provider: {
       primary: provider.primary,
       fallback: provider.fallback,

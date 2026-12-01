@@ -106,7 +106,10 @@ async function saveSession(value) {
 
 async function readSession() {
   let value = null;
-  for (const storage of [localStorage, sessionStorage]) {
+  const storages = [];
+  try { storages.push(localStorage); } catch {}
+  try { storages.push(sessionStorage); } catch {}
+  for (const storage of storages) {
     try {
       const stored = storage.getItem(SESSION_STORAGE_KEY);
       if (!stored) continue;
@@ -324,6 +327,12 @@ async function afterLogin() {
   }
   showWorkspace();
   await openChatSpace("personal", true);
+  try { await syncPushSubscription(); } catch (error) {
+    console.info("Push subscription sync is temporarily unavailable.");
+  }
+  await updatePushButton();
+  const requestedView = new URLSearchParams(window.location.search).get("view");
+  if (requestedView === "group-chat") showView("group-chat");
 }
 
 function isDigits(value) {
@@ -731,6 +740,108 @@ $("group-chat-input").addEventListener("input", event => {
   event.target.style.height = Math.min(event.target.scrollHeight, 140) + "px";
 });
 
+function decodePushPublicKey(value) {
+  const normalized = String(value || "").replace(/-/g, "+").replace(/_/g, "/");
+  const raw = atob(normalized + "=".repeat((4 - normalized.length % 4) % 4));
+  return Uint8Array.from(raw, char => char.charCodeAt(0));
+}
+
+async function updatePushButton() {
+  const button = $("push-toggle");
+  if (!button) return;
+  if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) {
+    button.textContent = "Уведомления недоступны";
+    button.disabled = true;
+    return;
+  }
+  if (!state.config?.pushReady || !state.config?.webPushPublicKey) {
+    button.textContent = "Уведомления не настроены";
+    button.disabled = true;
+    return;
+  }
+  if (Notification.permission === "denied") {
+    button.textContent = "Разреши уведомления в браузере";
+    button.disabled = true;
+    return;
+  }
+  try {
+    const registration = await navigator.serviceWorker.ready;
+    const subscription = await registration.pushManager.getSubscription();
+    button.textContent = subscription ? "Отключить уведомления" : "Включить уведомления";
+    button.disabled = false;
+  } catch {
+    button.textContent = "Не удалось проверить уведомления";
+    button.disabled = true;
+  }
+}
+
+async function syncPushSubscription() {
+  if (!state.config?.pushReady || !("Notification" in window) ||
+      Notification.permission !== "granted" || !("serviceWorker" in navigator)) return;
+  const registration = await navigator.serviceWorker.ready;
+  const subscription = await registration.pushManager.getSubscription();
+  if (!subscription) return;
+  await api("/api/family/push-subscriptions", {
+    method: "POST",
+    body: JSON.stringify({ subscription: subscription.toJSON() })
+  });
+}
+
+async function togglePushNotifications() {
+  const button = $("push-toggle");
+  if (!button || button.disabled) return;
+  button.disabled = true;
+  try {
+    if (!("Notification" in window) || !("PushManager" in window) ||
+        !("serviceWorker" in navigator) || !state.config?.webPushPublicKey) {
+      throw new Error("Уведомления не поддерживаются или ещё не настроены.");
+    }
+
+    if (Notification.permission === "denied") {
+      throw new Error("Разреши уведомления для приложения в настройках браузера.");
+    }
+
+    const registration = await navigator.serviceWorker.ready;
+    let subscription = await registration.pushManager.getSubscription();
+
+    if (subscription) {
+      const endpoint = subscription.endpoint;
+      await api("/api/family/push-subscriptions", {
+        method: "DELETE",
+        body: JSON.stringify({ endpoint })
+      });
+      await subscription.unsubscribe();
+      toast("Уведомления отключены");
+    } else {
+      let permission = Notification.permission;
+      if (permission === "default") permission = await Notification.requestPermission();
+      if (permission !== "granted") {
+        throw new Error("Чтобы получать сообщения, разреши уведомления в браузере.");
+      }
+      subscription = await registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: decodePushPublicKey(state.config.webPushPublicKey)
+      });
+      try {
+        await api("/api/family/push-subscriptions", {
+          method: "POST",
+          body: JSON.stringify({ subscription: subscription.toJSON() })
+        });
+      } catch (error) {
+        await subscription.unsubscribe().catch(() => {});
+        throw error;
+      }
+      toast("Уведомления о сообщениях включены");
+    }
+  } catch (error) {
+    toast(error.message || "Не удалось изменить настройки уведомлений.");
+  } finally {
+    await updatePushButton();
+  }
+}
+
+$("push-toggle")?.addEventListener("click", togglePushNotifications);
+
 function labelForAgent(mode) {
   return ({
     auto: "Автоматический выбор помощника",
@@ -1061,6 +1172,7 @@ function showView(view) {
   if (view === "memory") loadMemories();
   if (view === "family") refreshFamily();
   if (view === "group-chat") {
+    updatePushButton();
     loadGroupMessages({ reset: true });
     if (!state.groupChatPollTimer) {
       state.groupChatPollTimer = window.setInterval(() => {
