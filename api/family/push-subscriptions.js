@@ -20,8 +20,15 @@ function safeError(res, error) {
 function validEndpoint(value) {
   try {
     const url = new URL(String(value || ""));
+    const host = url.hostname.toLowerCase();
+    const browserPushHost =
+      host === "fcm.googleapis.com" ||
+      host.endsWith(".push.apple.com") ||
+      host === "updates.push.services.mozilla.com" ||
+      host.endsWith(".push.services.mozilla.com") ||
+      host.endsWith(".notify.windows.com");
     return url.protocol === "https:" && !url.username && !url.password &&
-      url.hostname.length > 0 && url.href.length <= 2048
+      browserPushHost && url.href.length <= 2048
       ? url.href
       : "";
   } catch {

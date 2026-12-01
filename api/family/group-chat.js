@@ -8,13 +8,32 @@ import {
 } from "../../lib/family/supabase.js";
 
 const MAX_MESSAGE_LENGTH = 6000;
-const SUPABASE_URL = String(process.env.SUPABASE_URL || "").replace(/\\/+$/, "");
+const SUPABASE_URL = String(process.env.SUPABASE_URL || "").replace(/\/+$/, "");
 const ADMIN_KEY =
   process.env.SUPABASE_SECRET_KEY ||
   process.env.SUPABASE_SERVICE_ROLE_KEY ||
   "";
 const VAPID_PUBLIC_KEY = String(process.env.VAPID_PUBLIC_KEY || "");
 const VAPID_PRIVATE_KEY = String(process.env.VAPID_PRIVATE_KEY || "");
+
+function allowedPushEndpoint(value) {
+  try {
+    const url = new URL(String(value || ""));
+    const host = url.hostname.toLowerCase();
+    const browserPushHost =
+      host === "fcm.googleapis.com" ||
+      host.endsWith(".push.apple.com") ||
+      host === "updates.push.services.mozilla.com" ||
+      host.endsWith(".push.services.mozilla.com") ||
+      host.endsWith(".notify.windows.com");
+    return url.protocol === "https:" && !url.username && !url.password &&
+      browserPushHost && url.href.length <= 2048
+      ? url.href
+      : "";
+  } catch {
+    return "";
+  }
+}
 
 function safeError(res, error) {
   const status = Number(error?.statusCode) || 500;
@@ -53,6 +72,12 @@ async function sendFamilyPush({ familyId, senderId, message }) {
     const subscriptions = await response.json().catch(() => []);
     if (!Array.isArray(subscriptions) || !subscriptions.length) return;
 
+    const trustedSubscriptions = subscriptions.filter(item =>
+      allowedPushEndpoint(item.endpoint) &&
+      item.p256dh && item.auth
+    );
+    if (!trustedSubscriptions.length) return;
+
     webPush.setVapidDetails(
       "https://alice-ai-assistant-1c7l.vercel.app",
       VAPID_PUBLIC_KEY,
@@ -69,7 +94,7 @@ async function sendFamilyPush({ familyId, senderId, message }) {
       url: "/family/?view=group-chat"
     });
 
-    await Promise.allSettled(subscriptions.map(async item => {
+    await Promise.allSettled(trustedSubscriptions.map(async item => {
       try {
         await webPush.sendNotification(
           {
