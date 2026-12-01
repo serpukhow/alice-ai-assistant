@@ -566,8 +566,8 @@ async function openChatSpace(category, restoreSaved = true) {
   newChat();
 }
 
-function newChat() {
-  if (liveVoice.active) void stopLiveVoice({ persist: true, quiet: true });
+async function newChat() {
+  if (liveVoice.active) await stopLiveVoice({ persist: true, quiet: true });
   state.conversationId = null;
   storeConversationId(null);
   $("chat-messages").replaceChildren();
@@ -1431,6 +1431,7 @@ function setConversationMode(mode) {
   $("voice-panel").classList.toggle("hidden", !voice);
   $("chat-form").classList.toggle("voice-active", voice);
   if (!voice) {
+    if (liveVoice.active) void stopLiveVoice({ persist: true, quiet: true });
     voiceFinalText = "";
     if (voiceRecognition) {
       voiceRecognition.onend = null;
