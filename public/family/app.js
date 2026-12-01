@@ -419,6 +419,8 @@ async function openChatSpace(category, restoreSaved = true) {
     return;
   }
   state.chatCategory = category === "work" ? "work" : "personal";
+  $("conversation-heading-label").textContent =
+    state.chatCategory === "work" ? "РАБОЧИЕ И УЧЕБНЫЕ ДИАЛОГИ" : "МОИ ДИАЛОГИ";
   const view = state.chatCategory === "work" ? "work" : "chat";
   state.conversationId = null;
   $("chat-messages").replaceChildren();
