@@ -70,3 +70,38 @@
  .group-chat-composer{margin-bottom:8px}
  .group-chat-head h2{font-size:15px}
 }
+
+/* Chat areas use the full available width of the main panel. */
+.content-view.chat-view,.content-view.group-chat-view{width:100%;max-width:none}
+/* Quiet, narrow scrollbars that blend into the light interface. */
+.chat-messages,.group-chat-messages,.conversation-list,.content-view{
+  scrollbar-width:thin;
+  scrollbar-color:rgba(139,153,174,.34) transparent;
+}
+.chat-messages::-webkit-scrollbar,
+.group-chat-messages::-webkit-scrollbar,
+.conversation-list::-webkit-scrollbar,
+.content-view::-webkit-scrollbar{width:5px;height:5px}
+.chat-messages::-webkit-scrollbar-track,
+.group-chat-messages::-webkit-scrollbar-track,
+.conversation-list::-webkit-scrollbar-track,
+.content-view::-webkit-scrollbar-track{background:transparent}
+.chat-messages::-webkit-scrollbar-thumb,
+.group-chat-messages::-webkit-scrollbar-thumb,
+.conversation-list::-webkit-scrollbar-thumb,
+.content-view::-webkit-scrollbar-thumb{
+  background:rgba(139,153,174,.28);
+  border-radius:999px;
+  border:1px solid transparent;
+  background-clip:padding-box;
+}
+.chat-messages:hover::-webkit-scrollbar-thumb,
+.group-chat-messages:hover::-webkit-scrollbar-thumb,
+.conversation-list:hover::-webkit-scrollbar-thumb,
+.content-view:hover::-webkit-scrollbar-thumb{background:rgba(139,153,174,.44)}
+@media(hover:none){
+  .chat-messages::-webkit-scrollbar-thumb,
+  .group-chat-messages::-webkit-scrollbar-thumb,
+  .conversation-list::-webkit-scrollbar-thumb,
+  .content-view::-webkit-scrollbar-thumb{background:rgba(139,153,174,.22)}
+}
