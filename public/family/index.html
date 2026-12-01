@@ -162,18 +162,14 @@
 
         <section id="group-chat-view" class="content-view group-chat-view hidden">
           <div class="group-chat-head">
-            <div>
-              <h2>Общий чат семьи</h2>
-              <p id="group-chat-members">Сообщения видны всем участникам семейной группы</p>
-            </div>
             <div class="group-chat-head-actions">
               <button id="push-toggle" class="push-toggle" type="button">Включить уведомления</button>
               <span class="group-chat-badge">Общий</span>
             </div>
           </div>
           <div id="group-chat-messages" class="group-chat-messages" aria-live="polite" aria-relevant="additions"></div>
-          <form id="group-chat-form" class="composer group-chat-composer" style="display:flex;align-items:center;gap:8px;flex-wrap:nowrap">
-            <textarea id="group-chat-input" rows="1" maxlength="6000" placeholder="Напиши всей семье..." aria-label="Сообщение для семейного чата" style="flex:1 1 0;width:0;min-width:0;min-height:38px;max-height:140px;margin:0;padding:8px 7px"></textarea>
+          <form id="group-chat-form" class="composer" style="display:flex;align-items:center;gap:8px;flex-wrap:nowrap">
+            <textarea id="group-chat-input" rows="1" maxlength="6000" placeholder="Напиши всей семье..." aria-label="Сообщение для семейного чата" style="flex:1 1 0;width:0;min-width:0;min-height:38px;margin:0;padding:8px 7px"></textarea>
             <button id="group-chat-send" class="send-btn" type="submit" aria-label="Отправить сообщение" style="flex:0 0 auto;align-self:center;white-space:nowrap;margin:0">Отправить <span>➤</span></button>
           </form>
         </section>
@@ -207,10 +203,6 @@
           </div>
         </section>
 
-        <footer class="app-footer">
-          <span>Личное пространство семьи</span><span class="crest-credit">Семейный помощник</span>
-          <span id="last-provider"></span>
-        </footer>
       </main>
     </section>
     <div id="toast" class="toast" role="status" aria-live="polite"></div>

@@ -297,10 +297,6 @@ function renderProfile() {
   $("family-title").textContent = state.profile?.family?.name || "Наша семья";
   const memberCount = state.profile?.members?.length || 0;
   $("member-count").textContent = memberCount + " из 4 участников";
-  const names = (state.profile?.members || []).map(person => person.display_name).filter(Boolean);
-  $("group-chat-members").textContent = names.length
-    ? names.join(" · ")
-    : "Сообщения видны всем участникам семейной группы";
   const canInvite = member?.role === "owner" && memberCount < 4;
   $("invite-panel").classList.toggle("hidden", !canInvite);
   const limitNote = $("family-limit-note");
@@ -1187,9 +1183,12 @@ function showView(view) {
   };
   $("view-eyebrow").textContent = labels[view][0];
   $("view-title").textContent = labels[view][1];
+  const compactGroupHeader = view === "group-chat";
+  $("view-eyebrow").classList.toggle("hidden", compactGroupHeader);
+  $("privacy-label").classList.toggle("hidden", compactGroupHeader);
   $("privacy-label-text").textContent =
     view === "group-chat" ? "Общая переписка семьи" : "Приватный профиль";
-  $("privacy-label").classList.toggle("group-mode", view === "group-chat");
+  $("privacy-label").classList.toggle("group-mode", compactGroupHeader);
 
   if (view === "memory") loadMemories();
   if (view === "family") refreshFamily();

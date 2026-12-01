@@ -50,9 +50,9 @@
 
 /* Three separate conversation spaces */
 .group-chat-view{min-height:0;overflow:hidden;padding:18px 4px 0;gap:12px}
-.group-chat-head{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:3px 4px 12px;border-bottom:1px solid var(--line)}
-.group-chat-head h2{margin:0 0 5px;font-size:16px;letter-spacing:-.03em}
-.group-chat-head p{margin:0;color:var(--muted);font-size:11px;line-height:1.5}
+.group-chat-head{display:flex;align-items:center;justify-content:flex-end;gap:8px;padding:0 4px 4px;border:0}
+.group-chat-head-actions{display:flex;align-items:center;justify-content:flex-end;flex-wrap:nowrap;gap:8px;white-space:nowrap}
+.group-chat-head-actions .push-toggle{flex:0 0 auto;white-space:nowrap;max-width:none}
 .group-chat-badge{flex:0 0 auto;padding:7px 10px;border-radius:99px;background:#f1f5fb;color:#6580a5;font-size:10px;font-weight:800}
 .group-chat-messages{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:12px;padding:14px 8px;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;scrollbar-gutter:stable}
 .group-chat-empty{margin:auto;max-width:440px;text-align:center;color:var(--muted);font-size:12px;line-height:1.7;padding:24px}
@@ -64,10 +64,9 @@
 .group-message.own .group-message-header{justify-content:flex-end}
 .group-message-bubble{background:#f4f6fa;color:#26344b;border-radius:15px 15px 15px 4px;padding:11px 14px;font-size:13px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere}
 .group-message.own .group-message-bubble{background:var(--blue);color:#fff;border-radius:15px 15px 4px 15px}
-.group-chat-composer{background:#fff;border:1px solid #e1e7f0;border-radius:17px;padding:12px 13px 10px;box-shadow:0 8px 28px rgba(31,53,91,.05);margin:0 0 14px}
-.group-chat-composer textarea{display:block;width:100%;resize:none;border:0;outline:0;min-height:36px;max-height:140px;padding:8px 7px;color:var(--ink);font-size:13px;line-height:1.5;background:transparent}
-.group-chat-composer textarea:focus{border:0;box-shadow:none}
-.group-chat-composer textarea::placeholder{color:#a3adbd}
+.group-chat-view > .composer{margin:0 0 14px}
+.group-chat-view > .composer textarea{max-height:140px}
+@media(max-width:650px){.group-chat-view > .composer{margin-bottom:8px}}
 
 @media(max-width:650px){
  .group-chat-view{padding-top:12px}
@@ -120,7 +119,7 @@
 .push-toggle{border:1px solid #dfe7f3;background:#f8faff;color:#536985;border-radius:10px;padding:8px 10px;font-size:10px;font-weight:800;white-space:nowrap}
 .push-toggle:hover:not(:disabled){border-color:#bfd0ee;color:var(--blue);background:#f1f5ff}
 .push-toggle:disabled{opacity:.55;cursor:not-allowed}
-@media(max-width:650px){.group-chat-head-actions{gap:6px}.push-toggle{font-size:9px;padding:7px 8px;white-space:normal;max-width:145px}}
+@media(max-width:650px){.group-chat-head-actions{gap:6px;flex-wrap:nowrap}.group-chat-head-actions .push-toggle{font-size:9px;padding:7px 8px;white-space:nowrap;max-width:none}}
 
 /* Startup retry stays within the loading screen; it must not suggest a new login. */
 .boot-retry{min-width:190px;padding:11px 16px}
