@@ -239,7 +239,7 @@ async function extractAndStoreMemories({
 export default async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
 
-  if (req.method !== "GET" && req.method !== "POST") {
+  if (req.method !== "GET" && req.method !== "POST" && req.method !== "DELETE") {
     return res.status(405).json({ error: "Method not allowed" });
   }
 
@@ -247,6 +247,37 @@ export default async function handler(req, res) {
     const token = getBearerToken(req);
     const user = await verifyUser(token);
     const membership = await requireFamily(token, user.id);
+
+    if (req.method === "DELETE") {
+      const url = requestUrl(req);
+      const conversationId = String(
+        url.searchParams.get("conversationId") || url.searchParams.get("id") || ""
+      ).trim();
+
+      if (!conversationId) {
+        return res.status(400).json({ error: "Не указан диалог для удаления." });
+      }
+
+      const conversation = await loadConversation(
+        token, user.id, membership.family_id, conversationId
+      );
+      if (!conversation) {
+        return res.status(404).json({ error: "Диалог не найден." });
+      }
+
+      await supabaseUserRequest(
+        "family_conversations?id=eq." + encodeURIComponent(conversation.id) +
+          "&user_id=eq." + encodeURIComponent(user.id) +
+          "&family_id=eq." + encodeURIComponent(membership.family_id),
+        token,
+        {
+          method: "DELETE",
+          headers: { Prefer: "return=minimal" }
+        }
+      );
+
+      return res.status(200).json({ deleted: true, conversationId: conversation.id });
+    }
 
     if (req.method === "GET") {
       const url = requestUrl(req);
