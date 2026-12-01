@@ -453,11 +453,12 @@ function prepareSpeechOutput() {
   try {
     const synth = window.speechSynthesis;
     synth.cancel();
-    const unlock = new SpeechSynthesisUtterance(" ");
+    const unlock = new SpeechSynthesisUtterance("а");
     unlock.lang = "ru-RU";
     unlock.volume = 0;
+    unlock.rate = 2;
+    unlock.onend = () => synth.resume();
     synth.speak(unlock);
-    synth.cancel();
     synth.resume();
   } catch {
     // Voice playback may be unavailable in some browsers.
