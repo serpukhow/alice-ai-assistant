@@ -121,3 +121,32 @@
 .push-toggle:hover:not(:disabled){border-color:#bfd0ee;color:var(--blue);background:#f1f5ff}
 .push-toggle:disabled{opacity:.55;cursor:not-allowed}
 @media(max-width:650px){.group-chat-head-actions{gap:6px}.push-toggle{font-size:9px;padding:7px 8px;white-space:normal;max-width:145px}}
+
+/* Keep the family chat input and send action on one messenger-style row. */
+.group-chat-composer{
+  display:flex;
+  align-items:center;
+  gap:10px;
+  padding:8px 10px;
+}
+.group-chat-composer textarea{
+  flex:1 1 auto;
+  min-width:0;
+  width:auto;
+  min-height:40px;
+  margin:0;
+  padding:9px 5px;
+}
+.group-chat-composer .composer-bottom{display:contents}
+.group-chat-composer .composer-bottom>span{display:none}
+.group-chat-composer .send-btn{
+  flex:0 0 auto;
+  align-self:center;
+  min-height:40px;
+  padding:0 14px;
+  white-space:nowrap;
+}
+@media(max-width:420px){
+  .group-chat-composer{gap:7px;padding:7px 8px}
+  .group-chat-composer .send-btn{padding:0 11px;font-size:10px}
+}
