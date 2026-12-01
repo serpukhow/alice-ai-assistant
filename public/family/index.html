@@ -13,7 +13,17 @@
 </head>
 <body>
   <div class="app-shell">
-    <section id="auth-view" class="auth-view">
+    <section id="boot-view" class="boot-view" role="status" aria-live="polite">
+      <div class="boot-card">
+        <div class="brand-mark crest-mark boot-mark">
+          <img src="/family/mascot.svg" alt="">
+        </div>
+        <p id="boot-message" class="boot-message">Открываем семейное пространство</p>
+        <span id="boot-spinner" class="boot-spinner" aria-hidden="true"></span>
+        <button id="boot-retry" class="secondary-btn hidden" type="button">Повторить подключение</button>
+      </div>
+    </section>
+    <section id="auth-view" class="auth-view hidden">
       <div class="auth-card">
         <div class="brand-mark crest-mark">
           <img src="/family/mascot.svg" alt="Маскот семейного помощника">
@@ -70,13 +80,18 @@
           <div class="avatar" id="profile-avatar">С</div>
           <div class="profile-meta"><strong id="profile-name">Профиль</strong><span id="profile-role">Участник семьи</span></div>
         </div>
-        <nav class="main-nav" aria-label="Основная навигация">
+        <nav class="main-nav" aria-label="Основные разделы чатов">
           <button class="nav-item active" data-view="chat" type="button"><span>◌</span> Общение</button>
+          <button class="nav-item" data-view="work" type="button"><span>▤</span> Работа / Учёба</button>
+          <button class="nav-item" data-view="group-chat" type="button"><span>♧</span> Семейный чат</button>
+        </nav>
+        <div class="secondary-nav-heading">СЕМЬЯ И ПАМЯТЬ</div>
+        <nav class="secondary-nav" aria-label="Семья и память">
           <button class="nav-item" data-view="memory" type="button"><span>✧</span> Моя память</button>
           <button class="nav-item" data-view="family" type="button"><span>⌂</span> Семья</button>
         </nav>
-        <div class="conversation-heading">
-          <span>МОИ ДИАЛОГИ</span>
+        <div id="conversation-heading" class="conversation-heading">
+          <span id="conversation-heading-label">МОИ ДИАЛОГИ</span>
           <button id="new-chat" class="icon-btn" type="button" aria-label="Новый диалог" title="Новый диалог">＋</button>
         </div>
         <div id="conversation-list" class="conversation-list"></div>
@@ -85,6 +100,7 @@
           <button id="signout-button" class="text-btn" type="button">Выйти</button>
         </div>
       </aside>
+      <button id="sidebar-backdrop" class="sidebar-backdrop" type="button" aria-label="Закрыть меню"></button>
 
       <main class="main-panel">
         <header class="topbar">
@@ -93,8 +109,8 @@
             <h1 id="view-title">Общение</h1>
           </div>
           <div class="topbar-right">
-            <span class="privacy-pill"><span>●</span> Приватный профиль</span>
-            <button id="mobile-menu" class="icon-btn mobile-only" type="button" aria-label="Открыть меню">☰</button>
+            <span class="privacy-pill" id="privacy-label"><span>●</span><span id="privacy-label-text">Приватный профиль</span></span>
+            <button id="mobile-menu" class="icon-btn mobile-only" type="button" aria-label="Открыть меню" aria-expanded="false" aria-controls="sidebar"><span class="menu-icon" aria-hidden="true"><i></i><i></i><i></i></span></button>
           </div>
         </header>
 
@@ -125,7 +141,7 @@
               <button id="voice-mic-button" class="voice-mic-button" type="button" aria-label="Начать голосовой ввод">🎙</button>
               <button id="voice-stop-button" class="voice-stop-button" type="button" disabled>Остановить</button>
             </div>
-            <p id="voice-support-note" class="voice-support-note">Ответы будут озвучиваться голосом. Доступность голосового ввода зависит от браузера.</p>
+            <p id="voice-support-note" class="voice-support-note">Пока доступна запись короткого голосового сообщения: речь распознаётся Cloudflare, ответ формирует семейный помощник.</p>
           </section>
           <div id="chat-messages" class="chat-messages" aria-live="polite">
             <div class="welcome-card" id="welcome-card">
@@ -139,12 +155,23 @@
               </div>
             </div>
           </div>
-          <form id="chat-form" class="composer">
+          <form id="chat-form" class="composer composer-row">
             <textarea id="chat-input" rows="1" maxlength="6000" placeholder="Напиши сообщение..." aria-label="Сообщение"></textarea>
-            <div class="composer-bottom">
-              <span>Личные разговоры видишь только ты</span>
-              <button id="send-button" class="send-btn" type="submit" aria-label="Отправить сообщение">Отправить <span>➤</span></button>
+            <button id="send-button" class="send-btn" type="submit" aria-label="Отправить сообщение">Отправить <span>➤</span></button>
+          </form>
+        </section>
+
+        <section id="group-chat-view" class="content-view group-chat-view hidden">
+          <div class="group-chat-head">
+            <div class="group-chat-head-actions">
+              <button id="push-toggle" class="push-toggle" type="button">Включить уведомления</button>
+              <span class="group-chat-badge">Общий</span>
             </div>
+          </div>
+          <div id="group-chat-messages" class="group-chat-messages" aria-live="polite" aria-relevant="additions"></div>
+          <form id="group-chat-form" class="composer composer-row">
+            <textarea id="group-chat-input" rows="1" maxlength="6000" placeholder="Напиши всей семье..." aria-label="Сообщение для семейного чата"></textarea>
+            <button id="group-chat-send" class="send-btn" type="submit" aria-label="Отправить сообщение">Отправить <span>➤</span></button>
           </form>
         </section>
 
@@ -177,10 +204,6 @@
           </div>
         </section>
 
-        <footer class="app-footer">
-          <span>Личное пространство семьи</span><span class="crest-credit">Семейный помощник</span>
-          <span id="last-provider"></span>
-        </footer>
       </main>
     </section>
     <div id="toast" class="toast" role="status" aria-live="polite"></div>

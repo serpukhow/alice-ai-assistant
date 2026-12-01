@@ -15,6 +15,8 @@ const ALLOWED_AUDIO_TYPES = new Set([
   "audio/webm;codecs=opus"
 ]);
 
+const CLOUDFLARE_MODEL = "@cf/openai/whisper-large-v3-turbo";
+
 export default async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
   if (req.method !== "POST") {
@@ -38,49 +40,46 @@ export default async function handler(req, res) {
         ![...ALLOWED_AUDIO_TYPES].some(type => type.startsWith(mimeType + ";"))) {
       return res.status(415).json({ error: "Формат записи не поддерживается. Попробуй ещё раз." });
     }
-    if (!process.env.GEMINI_API_KEY) {
-      return res.status(503).json({ error: "Распознавание голоса временно недоступно: не настроен Gemini." });
+
+    const accountId = String(process.env.CLOUDFLARE_ACCOUNT_ID || "").trim();
+    const apiToken = String(process.env.CLOUDFLARE_AI_TOKEN || "").trim();
+    if (!accountId || !apiToken) {
+      return res.status(503).json({
+        error: "Распознавание голоса временно недоступно: Cloudflare не настроен."
+      });
     }
 
-    const response = await fetch(
-      "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-goog-api-key": process.env.GEMINI_API_KEY
-        },
-        body: JSON.stringify({
-          contents: [{
-            role: "user",
-            parts: [
-              {
-                text: "Точно расшифруй речь на русском языке. Верни только распознанные слова, без комментариев, кавычек и описания звуков. Сохрани имена и числа настолько точно, насколько возможно."
-              },
-              { inlineData: { mimeType, data: audioBase64 } }
-            ]
-          }],
-          generationConfig: { temperature: 0, maxOutputTokens: 700 }
-        }),
-        signal: AbortSignal.timeout(25000)
-      }
-    );
+    const endpoint = "https://api.cloudflare.com/client/v4/accounts/" +
+      encodeURIComponent(accountId) + "/ai/run/" + CLOUDFLARE_MODEL;
+    const response = await fetch(endpoint, {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer " + apiToken,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        audio: audioBase64,
+        task: "transcribe",
+        language: "ru",
+        vad_filter: true,
+        initial_prompt: "Русская речь. Точно сохраняй имена, названия и числа. Верни только распознанный текст."
+      }),
+      signal: AbortSignal.timeout(25000)
+    });
 
     const data = await response.json().catch(() => null);
-    if (!response.ok) {
-      console.error("Family voice transcription provider error:", response.status);
-      return res.status(502).json({ error: "Не удалось распознать голос. Попробуй записать ещё раз." });
+    if (!response.ok || data?.success === false) {
+      console.error("Cloudflare voice transcription failed:", response.status);
+      return res.status(502).json({
+        error: "Не удалось распознать голос. Попробуй записать ещё раз."
+      });
     }
 
-    const transcript = data?.candidates?.[0]?.content?.parts
-      ?.map(part => part.text || "")
-      .join("")
-      .trim();
-
+    const transcript = String(data?.result?.text || data?.result?.transcription || "").trim();
     if (!transcript) {
       return res.status(422).json({ error: "Не удалось разобрать речь. Попробуй сказать ещё раз." });
     }
-    return res.status(200).json({ transcript });
+    return res.status(200).json({ transcript, provider: "cloudflare", model: CLOUDFLARE_MODEL });
   } catch (error) {
     const status = Number(error?.statusCode) || 500;
     console.error("Family transcription failed:", error?.name || "Error");

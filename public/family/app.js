@@ -4,6 +4,10 @@ const state = {
   profile: null,
   currentView: "chat",
   conversationId: null,
+  chatCategory: "personal",
+  groupMessageIds: new Set(),
+  groupChatLoading: false,
+  groupChatPollTimer: null,
   busy: false
 };
 
@@ -24,34 +28,114 @@ function toast(message) {
   toast.timer = window.setTimeout(() => node.classList.remove("show"), 2600);
 }
 
-function saveSession(value) {
-  state.session = value;
-  try {
-    if (value) {
-      localStorage.setItem("familyAssistantSession", JSON.stringify(value));
-      sessionStorage.removeItem("familyAssistantSession");
-    } else {
-      localStorage.removeItem("familyAssistantSession");
-      sessionStorage.removeItem("familyAssistantSession");
+const SESSION_STORAGE_KEY = "familyAssistantSession";
+const SESSION_DB_NAME = "family-assistant-auth";
+const SESSION_DB_STORE = "sessions";
+
+function sessionDbRequest(mode, value) {
+  return new Promise((resolve, reject) => {
+    if (!("indexedDB" in window)) {
+      reject(new Error("IndexedDB недоступна"));
+      return;
     }
+    const opening = indexedDB.open(SESSION_DB_NAME, 1);
+    opening.onupgradeneeded = () => {
+      const db = opening.result;
+      if (!db.objectStoreNames.contains(SESSION_DB_STORE)) {
+        db.createObjectStore(SESSION_DB_STORE);
+      }
+    };
+    opening.onerror = () => reject(opening.error || new Error("Не удалось открыть хранилище сессии"));
+    opening.onsuccess = () => {
+      const db = opening.result;
+      let transaction;
+      try {
+        transaction = db.transaction(SESSION_DB_STORE, mode === "get" ? "readonly" : "readwrite");
+        const store = transaction.objectStore(SESSION_DB_STORE);
+        const request = mode === "get"
+          ? store.get("current")
+          : mode === "put"
+            ? store.put(value, "current")
+            : store.delete("current");
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error || new Error("Ошибка хранилища сессии"));
+        transaction.oncomplete = () => db.close();
+        transaction.onerror = () => {
+          db.close();
+          reject(transaction.error || new Error("Не удалось сохранить сессию"));
+        };
+      } catch (error) {
+        db.close();
+        reject(error);
+      }
+    };
+  });
+}
+
+async function saveSession(value) {
+  state.session = value;
+  if (!value) {
+    try { localStorage.removeItem(SESSION_STORAGE_KEY); } catch {}
+    try { sessionStorage.removeItem(SESSION_STORAGE_KEY); } catch {}
+    try { await sessionDbRequest("delete"); } catch {}
+    return;
+  }
+
+  const serialized = JSON.stringify(value);
+  try {
+    localStorage.setItem(SESSION_STORAGE_KEY, serialized);
+    try { sessionStorage.removeItem(SESSION_STORAGE_KEY); } catch {}
+    return;
   } catch {
-    if (value) sessionStorage.setItem("familyAssistantSession", JSON.stringify(value));
+    // Continue with IndexedDB, which is persistent across browser restarts.
+  }
+
+  try {
+    await sessionDbRequest("put", value);
+    return;
+  } catch {
+    // Last-resort fallback for browsers that block persistent storage.
+  }
+
+  try {
+    sessionStorage.setItem(SESSION_STORAGE_KEY, serialized);
+  } catch {
+    throw new Error("Браузер не разрешил сохранить вход. Проверь настройки приватности браузера.");
   }
 }
 
-function readSession() {
-  try {
-    const stored = localStorage.getItem("familyAssistantSession") ||
-      sessionStorage.getItem("familyAssistantSession") || "null";
-    const value = JSON.parse(stored);
-    if (value?.access_token) {
-      try { localStorage.setItem("familyAssistantSession", JSON.stringify(value)); } catch {}
-      return value;
+async function readSession() {
+  let value = null;
+  const storages = [];
+  try { storages.push(localStorage); } catch {}
+  try { storages.push(sessionStorage); } catch {}
+  for (const storage of storages) {
+    try {
+      const stored = storage.getItem(SESSION_STORAGE_KEY);
+      if (!stored) continue;
+      const parsed = JSON.parse(stored);
+      if (parsed?.access_token && parsed?.refresh_token) {
+        value = parsed;
+        break;
+      }
+    } catch {
+      // Try the next available storage.
     }
-    return null;
-  } catch {
-    return null;
   }
+
+  if (!value) {
+    try {
+      const stored = await sessionDbRequest("get");
+      if (stored?.access_token && stored?.refresh_token) value = stored;
+    } catch {
+      // Storage may be disabled by the browser.
+    }
+  }
+
+  if (value) {
+    try { localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(value)); } catch {}
+  }
+  return value;
 }
 
 async function loadConfig() {
@@ -91,7 +175,10 @@ async function supabaseAuth(path, payload) {
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
-    throw new Error(data.msg || data.message || data.error_description || "Ошибка авторизации.");
+    const error = new Error(data.msg || data.message || data.error_description || "Ошибка авторизации.");
+    error.statusCode = response.status;
+    error.authCode = data.error || data.code || "";
+    throw error;
   }
   return data;
 }
@@ -106,14 +193,24 @@ function sessionFromAuth(data) {
   };
 }
 
+function isInvalidRefreshToken(error) {
+  const details = (String(error?.authCode || "") + " " + String(error?.message || "")).toLowerCase();
+  return [400, 401].includes(Number(error?.statusCode)) &&
+    /(refresh|token|grant|session|expired|invalid|not found)/.test(details);
+}
+
 async function refreshSession() {
-  if (!state.session?.refresh_token) throw new Error("Сессия истекла. Войди снова.");
+  if (!state.session?.refresh_token) {
+    const error = new Error("Сохранённая сессия не содержит ключ обновления.");
+    error.sessionInvalid = true;
+    throw error;
+  }
   const data = await supabaseAuth("token?grant_type=refresh_token", {
     refresh_token: state.session.refresh_token
   });
   const next = sessionFromAuth(data);
   if (!next) throw new Error("Не удалось обновить сессию.");
-  saveSession(next);
+  await saveSession(next);
   return next;
 }
 
@@ -145,13 +242,17 @@ async function api(path, options = {}) {
       session = await refreshSession();
       response = await send(session);
       data = await response.json().catch(() => ({}));
-    } catch {
-      saveSession(null);
-      showAuth();
-      throw new Error("Сессия истекла. Войди снова.");
+    } catch (error) {
+      if (error.sessionInvalid || isInvalidRefreshToken(error)) {
+        await saveSession(null);
+        showAuth();
+        throw new Error("Сессия истекла. Войди снова.");
+      }
+      // A temporary network or Supabase outage must never erase a valid saved session.
+      throw new Error("Не удалось восстановить сохранённый вход. Проверь подключение и попробуй ещё раз.");
     }
     if (response.status === 401) {
-      saveSession(null);
+      await saveSession(null);
       showAuth();
       throw new Error("Сессия истекла. Войди снова.");
     }
@@ -161,19 +262,26 @@ async function api(path, options = {}) {
   return data;
 }
 
+function hideBootScreen() {
+  $("boot-view").classList.add("hidden");
+}
+
 function showAuth() {
+  hideBootScreen();
   $("auth-view").classList.remove("hidden");
   $("setup-view").classList.add("hidden");
   $("workspace-view").classList.add("hidden");
 }
 
 function showSetup() {
+  hideBootScreen();
   $("auth-view").classList.add("hidden");
   $("setup-view").classList.remove("hidden");
   $("workspace-view").classList.add("hidden");
 }
 
 function showWorkspace() {
+  hideBootScreen();
   $("auth-view").classList.add("hidden");
   $("setup-view").classList.add("hidden");
   $("workspace-view").classList.remove("hidden");
@@ -213,22 +321,36 @@ function renderProfile() {
   });
 }
 
-async function afterLogin() {
-  const profile = await api("/api/family/profile");
+async function enterWithProfile(profile) {
   state.profile = profile;
   if (!profile.family) {
     showSetup();
     return;
   }
   showWorkspace();
-  await loadConversationList();
-  const savedId = localStorage.getItem("familyAssistantConversation");
-  if (savedId) {
-    try { await openConversation(savedId); }
-    catch { newChat(); }
-  } else {
-    newChat();
+  try {
+    await openChatSpace("personal", true);
+  } catch (error) {
+    console.warn("Chat list could not be loaded during startup.", error);
+    toast("Не удалось загрузить список диалогов. Попробуй обновить страницу.");
   }
+  try {
+    await syncPushSubscription();
+  } catch (error) {
+    console.info("Push subscription sync is temporarily unavailable.");
+  }
+  try {
+    await updatePushButton();
+  } catch (error) {
+    console.info("Push notification status is temporarily unavailable.");
+  }
+  const requestedView = new URLSearchParams(window.location.search).get("view");
+  if (requestedView === "group-chat") showView("group-chat");
+}
+
+async function afterLogin() {
+  const profile = await api("/api/family/profile");
+  await enterWithProfile(profile);
 }
 
 function isDigits(value) {
@@ -284,7 +406,7 @@ $("auth-form").addEventListener("submit", async event => {
       throw new Error("Supabase не вернул сессию. Проверь настройки авторизации.");
     }
 
-    saveSession(session);
+    await saveSession(session);
     $("auth-password").value = "";
     await afterLogin();
   } catch (error) {
@@ -398,19 +520,66 @@ function renderWelcome() {
   $("chat-messages").append(holder);
 }
 
-function newChat() {
+function conversationStorageKey(category = state.chatCategory) {
+  return "familyAssistantConversation:" + (category === "work" ? "work" : "personal");
+}
+
+function storeConversationId(id, category = state.chatCategory) {
+  const key = conversationStorageKey(category);
+  if (id) localStorage.setItem(key, id);
+  else localStorage.removeItem(key);
+  if (category !== "work") {
+    if (id) localStorage.setItem("familyAssistantConversation", id);
+    else localStorage.removeItem("familyAssistantConversation");
+  }
+}
+
+async function openChatSpace(category, restoreSaved = true) {
+  if (state.busy) {
+    toast("Сначала дождись завершения ответа помощника.");
+    return;
+  }
+  if (liveVoice.active) await stopLiveVoice({ persist: true, quiet: true });
+  state.chatCategory = category === "work" ? "work" : "personal";
+  $("conversation-heading-label").textContent =
+    state.chatCategory === "work" ? "РАБОЧИЕ И УЧЕБНЫЕ ДИАЛОГИ" : "МОИ ДИАЛОГИ";
+  const view = state.chatCategory === "work" ? "work" : "chat";
   state.conversationId = null;
-  localStorage.removeItem("familyAssistantConversation");
+  $("chat-messages").replaceChildren();
+  renderWelcome();
+  $("chat-agent-label").textContent = "Семейный помощник";
+  showView(view);
+  await loadConversationList();
+
+  const savedId = restoreSaved
+    ? (localStorage.getItem(conversationStorageKey()) ||
+      (state.chatCategory === "personal" ? localStorage.getItem("familyAssistantConversation") : null))
+    : null;
+  if (savedId) {
+    try {
+      await openConversation(savedId);
+      return;
+    } catch {
+      storeConversationId(null);
+    }
+  }
+  newChat();
+}
+
+async function newChat() {
+  if (liveVoice.active) await stopLiveVoice({ persist: true, quiet: true });
+  state.conversationId = null;
+  storeConversationId(null);
   $("chat-messages").replaceChildren();
   renderWelcome();
   $("chat-agent-label").textContent = "Семейный помощник";
   document.querySelectorAll(".conversation-item").forEach(item => item.classList.remove("active"));
-  showView("chat");
+  showView(state.chatCategory === "work" ? "work" : "chat");
   $("chat-input").focus();
 }
 
 async function loadConversationList() {
-  const data = await api("/api/family/chat");
+  const data = await api("/api/family/chat?category=" + encodeURIComponent(state.chatCategory));
   const list = $("conversation-list");
   list.replaceChildren();
   (data.conversations || []).forEach(conversation => {
@@ -465,14 +634,14 @@ async function deleteConversation(id, title) {
 
     if (wasCurrent) {
       state.conversationId = null;
-      localStorage.removeItem("familyAssistantConversation");
+      storeConversationId(null);
       $("chat-messages").replaceChildren();
       renderWelcome();
       $("chat-agent-label").textContent = "Семейный помощник";
     }
 
     await loadConversationList();
-    if (wasCurrent) showView("chat");
+    if (wasCurrent) showView(state.chatCategory === "work" ? "work" : "chat");
     toast("Диалог удалён");
   } catch (error) {
     toast(error.message || "Не удалось удалить диалог.");
@@ -482,7 +651,8 @@ async function deleteConversation(id, title) {
 async function openConversation(id) {
   const data = await api("/api/family/chat?conversationId=" + encodeURIComponent(id));
   state.conversationId = data.conversation.id;
-  localStorage.setItem("familyAssistantConversation", state.conversationId);
+  state.chatCategory = data.conversation.category === "work" ? "work" : "personal";
+  storeConversationId(state.conversationId, state.chatCategory);
   $("chat-messages").replaceChildren();
   if (!data.messages?.length) renderWelcome();
   (data.messages || []).forEach(item => {
@@ -490,8 +660,207 @@ async function openConversation(id) {
   });
   $("chat-agent-label").textContent = labelForAgent(data.conversation.mode);
   await loadConversationList();
-  showView("chat");
+  showView(state.chatCategory === "work" ? "work" : "chat");
 }
+
+function appendGroupMessage(message) {
+  const container = $("group-chat-messages");
+  const ownMessage = message.user_id === state.profile?.user?.id;
+  const item = document.createElement("article");
+  item.className = "group-message" + (ownMessage ? " own" : "");
+
+  const header = document.createElement("div");
+  header.className = "group-message-header";
+  const sender = document.createElement("strong");
+  sender.textContent = ownMessage ? "Вы" : (message.sender_name || "Участник семьи");
+  const time = document.createElement("time");
+  const timestamp = new Date(message.created_at);
+  time.textContent = Number.isNaN(timestamp.getTime())
+    ? ""
+    : timestamp.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
+  header.append(sender, time);
+
+  const bubble = document.createElement("div");
+  bubble.className = "group-message-bubble";
+  bubble.textContent = message.content || "";
+  item.append(header, bubble);
+  container.append(item);
+}
+
+async function loadGroupMessages({ reset = false, silent = false } = {}) {
+  if (state.groupChatLoading) return;
+  const container = $("group-chat-messages");
+  if (!container) return;
+  const wasNearBottom = container.scrollHeight - container.scrollTop - container.clientHeight < 100;
+  state.groupChatLoading = true;
+
+  try {
+    const data = await api("/api/family/group-chat");
+    if (reset) {
+      container.replaceChildren();
+      state.groupMessageIds.clear();
+    }
+
+    const messages = Array.isArray(data.messages) ? data.messages : [];
+    if (!messages.length && state.groupMessageIds.size === 0) {
+      const empty = document.createElement("p");
+      empty.className = "group-chat-empty";
+      empty.textContent = "Пока здесь нет сообщений. Напиши первым — сообщение увидят все участники семьи.";
+      container.replaceChildren(empty);
+      return;
+    }
+
+    for (const message of messages) {
+      if (!message?.id || state.groupMessageIds.has(message.id)) continue;
+      container.querySelector(".group-chat-empty")?.remove();
+      appendGroupMessage(message);
+      state.groupMessageIds.add(message.id);
+    }
+
+    if (reset || wasNearBottom) container.scrollTop = container.scrollHeight;
+  } catch (error) {
+    if (!silent) {
+      container.replaceChildren();
+      const message = document.createElement("p");
+      message.className = "group-chat-empty error";
+      message.textContent = error.message || "Не удалось загрузить семейный чат.";
+      container.append(message);
+    }
+  } finally {
+    state.groupChatLoading = false;
+  }
+}
+
+$("group-chat-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const input = $("group-chat-input");
+  const message = input.value.trim();
+  if (!message) return;
+
+  const button = $("group-chat-send");
+  button.disabled = true;
+  try {
+    await api("/api/family/group-chat", {
+      method: "POST",
+      body: JSON.stringify({ message })
+    });
+    input.value = "";
+    input.style.height = "auto";
+    await loadGroupMessages();
+  } catch (error) {
+    toast(error.message || "Не удалось отправить сообщение.");
+  } finally {
+    button.disabled = false;
+    input.focus();
+  }
+});
+
+$("group-chat-input").addEventListener("input", event => {
+  event.target.style.height = "auto";
+  event.target.style.height = Math.min(event.target.scrollHeight, 140) + "px";
+});
+
+function decodePushPublicKey(value) {
+  const normalized = String(value || "").replace(/-/g, "+").replace(/_/g, "/");
+  const raw = atob(normalized + "=".repeat((4 - normalized.length % 4) % 4));
+  return Uint8Array.from(raw, char => char.charCodeAt(0));
+}
+
+async function updatePushButton() {
+  const button = $("push-toggle");
+  if (!button) return;
+  if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) {
+    button.textContent = "Уведомления недоступны";
+    button.disabled = true;
+    return;
+  }
+  if (!state.config?.pushReady || !state.config?.webPushPublicKey) {
+    button.textContent = "Уведомления не настроены";
+    button.disabled = true;
+    return;
+  }
+  if (Notification.permission === "denied") {
+    button.textContent = "Разреши уведомления в браузере";
+    button.disabled = true;
+    return;
+  }
+  try {
+    const registration = await navigator.serviceWorker.ready;
+    const subscription = await registration.pushManager.getSubscription();
+    button.textContent = subscription ? "Отключить уведомления" : "Включить уведомления";
+    button.disabled = false;
+  } catch {
+    button.textContent = "Не удалось проверить уведомления";
+    button.disabled = true;
+  }
+}
+
+async function syncPushSubscription() {
+  if (!state.config?.pushReady || !("Notification" in window) ||
+      Notification.permission !== "granted" || !("serviceWorker" in navigator)) return;
+  const registration = await navigator.serviceWorker.ready;
+  const subscription = await registration.pushManager.getSubscription();
+  if (!subscription) return;
+  await api("/api/family/push-subscriptions", {
+    method: "POST",
+    body: JSON.stringify({ subscription: subscription.toJSON() })
+  });
+}
+
+async function togglePushNotifications() {
+  const button = $("push-toggle");
+  if (!button || button.disabled) return;
+  button.disabled = true;
+  try {
+    if (!("Notification" in window) || !("PushManager" in window) ||
+        !("serviceWorker" in navigator) || !state.config?.webPushPublicKey) {
+      throw new Error("Уведомления не поддерживаются или ещё не настроены.");
+    }
+
+    if (Notification.permission === "denied") {
+      throw new Error("Разреши уведомления для приложения в настройках браузера.");
+    }
+
+    const registration = await navigator.serviceWorker.ready;
+    let subscription = await registration.pushManager.getSubscription();
+
+    if (subscription) {
+      const endpoint = subscription.endpoint;
+      await api("/api/family/push-subscriptions", {
+        method: "DELETE",
+        body: JSON.stringify({ endpoint })
+      });
+      await subscription.unsubscribe();
+      toast("Уведомления отключены");
+    } else {
+      let permission = Notification.permission;
+      if (permission === "default") permission = await Notification.requestPermission();
+      if (permission !== "granted") {
+        throw new Error("Чтобы получать сообщения, разреши уведомления в браузере.");
+      }
+      subscription = await registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: decodePushPublicKey(state.config.webPushPublicKey)
+      });
+      try {
+        await api("/api/family/push-subscriptions", {
+          method: "POST",
+          body: JSON.stringify({ subscription: subscription.toJSON() })
+        });
+      } catch (error) {
+        await subscription.unsubscribe().catch(() => {});
+        throw error;
+      }
+      toast("Уведомления о сообщениях включены");
+    }
+  } catch (error) {
+    toast(error.message || "Не удалось изменить настройки уведомлений.");
+  } finally {
+    await updatePushButton();
+  }
+}
+
+$("push-toggle")?.addEventListener("click", togglePushNotifications);
 
 function labelForAgent(mode) {
   return ({
@@ -584,15 +953,15 @@ async function sendChatMessage(rawMessage) {
       body: JSON.stringify({
         message,
         conversationId: state.conversationId,
+        category: state.chatCategory,
         mode: $("agent-mode").value
       })
     });
     typing.remove();
     state.conversationId = data.conversationId;
-    localStorage.setItem("familyAssistantConversation", state.conversationId);
+    storeConversationId(state.conversationId, state.chatCategory);
     addMessage("assistant", data.answer, data.agent?.label || "Помощник");
     $("chat-agent-label").textContent = data.agent?.label || "Семейный помощник";
-    $("last-provider").textContent = "Ответ: " + data.provider;
     if (state.conversationMode === "voice") speakAnswer(data.answer);
     if ($("voice-status-title")) $("voice-status-title").textContent = "Ответ готов";
     if ($("voice-status-text")) $("voice-status-text").textContent = "Можешь задать следующий вопрос.";
@@ -628,6 +997,430 @@ let voiceRecorder = null;
 let voiceStream = null;
 let voiceChunks = [];
 
+const liveVoice = {
+  active: false,
+  socket: null,
+  token: "",
+  tokenExpiresAt: 0,
+  resumeHandle: "",
+  reconnectAttempts: 0,
+  stream: null,
+  audioContext: null,
+  inputSource: null,
+  processor: null,
+  silentGain: null,
+  playbackAt: 0,
+  outputSources: [],
+  currentUserText: "",
+  currentAssistantText: "",
+  saving: false
+};
+
+function appendTranscript(current, addition) {
+  const part = String(addition || "").trim();
+  if (!part) return current;
+  return current ? current + " " + part : part;
+}
+
+function clearLivePlayback() {
+  liveVoice.outputSources.forEach(source => {
+    try { source.stop(); } catch { /* Audio may already have ended. */ }
+  });
+  liveVoice.outputSources = [];
+  if (liveVoice.audioContext) {
+    liveVoice.playbackAt = liveVoice.audioContext.currentTime;
+  }
+  $("voice-orb").classList.remove("speaking");
+}
+
+function playLiveAudio(base64Audio) {
+  const context = liveVoice.audioContext;
+  if (!context || !base64Audio) return;
+  try {
+    const binary = atob(base64Audio);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    const view = new DataView(bytes.buffer);
+    const sampleCount = Math.floor(bytes.length / 2);
+    if (!sampleCount) return;
+
+    const buffer = context.createBuffer(1, sampleCount, 24000);
+    const channel = buffer.getChannelData(0);
+    for (let i = 0; i < sampleCount; i++) {
+      channel[i] = view.getInt16(i * 2, true) / 32768;
+    }
+
+    const source = context.createBufferSource();
+    source.buffer = buffer;
+    source.connect(context.destination);
+    const startAt = Math.max(context.currentTime + 0.025, liveVoice.playbackAt || 0);
+    liveVoice.playbackAt = startAt + buffer.duration;
+    liveVoice.outputSources.push(source);
+    source.onended = () => {
+      liveVoice.outputSources = liveVoice.outputSources.filter(item => item !== source);
+      if (!liveVoice.outputSources.length) $("voice-orb").classList.remove("speaking");
+    };
+    $("voice-orb").classList.add("speaking");
+    source.start(startAt);
+  } catch (error) {
+    console.warn("Live audio playback failed:", error?.name || "Error");
+  }
+}
+
+function pcm16Base64(input, inputRate) {
+  const ratio = inputRate / 16000;
+  const outputLength = Math.floor(input.length / ratio);
+  if (!outputLength) return "";
+  const bytes = new Uint8Array(outputLength * 2);
+  const view = new DataView(bytes.buffer);
+
+  for (let i = 0; i < outputLength; i++) {
+    const position = i * ratio;
+    const left = Math.floor(position);
+    const right = Math.min(left + 1, input.length - 1);
+    const fraction = position - left;
+    let sample = input[left] * (1 - fraction) + input[right] * fraction;
+    sample = Math.max(-1, Math.min(1, sample));
+    view.setInt16(i * 2, sample < 0 ? sample * 32768 : sample * 32767, true);
+  }
+
+  let binary = "";
+  for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+  return btoa(binary);
+}
+
+async function persistLiveTurn() {
+  if (liveVoice.saving) return;
+  const userText = liveVoice.currentUserText.trim();
+  const assistantText = liveVoice.currentAssistantText.trim();
+  if (!userText || !assistantText) return;
+
+  liveVoice.currentUserText = "";
+  liveVoice.currentAssistantText = "";
+  liveVoice.saving = true;
+
+  try {
+    await api("/api/family/live-turn", {
+      method: "POST",
+      body: JSON.stringify({
+        conversationId: state.conversationId,
+        userText,
+        assistantText
+      })
+    });
+    addMessage("user", userText);
+    addMessage("assistant", assistantText, $("chat-agent-label").textContent || "Помощник");
+    await loadConversationList();
+  } catch (error) {
+    addMessage("user", userText);
+    addMessage("assistant", assistantText, $("chat-agent-label").textContent || "Помощник");
+    toast("Реплики показаны, но не удалось сохранить их в истории: " + (error.message || "ошибка"));
+  } finally {
+    liveVoice.saving = false;
+  }
+}
+
+function handleLiveMessage(message) {
+  if (message.sessionResumptionUpdate?.resumable && message.sessionResumptionUpdate?.newHandle) {
+    liveVoice.resumeHandle = message.sessionResumptionUpdate.newHandle;
+  }
+  if (message.goAway && liveVoice.socket?.readyState === WebSocket.OPEN) {
+    // The session resume handle is used when Google closes this connection.
+    window.setTimeout(() => {
+      if (liveVoice.active && liveVoice.socket?.readyState === WebSocket.OPEN) {
+        liveVoice.socket.close(1000, "Session resumption");
+      }
+    }, 100);
+  }
+
+  const content = message.serverContent;
+  if (!content) return;
+
+  if (content.inputTranscription?.text) {
+    liveVoice.currentUserText = appendTranscript(
+      liveVoice.currentUserText,
+      content.inputTranscription.text
+    );
+    $("voice-status-text").textContent = liveVoice.currentUserText.slice(-420);
+  }
+  if (content.outputTranscription?.text) {
+    liveVoice.currentAssistantText = appendTranscript(
+      liveVoice.currentAssistantText,
+      content.outputTranscription.text
+    );
+  }
+  if (content.interrupted) clearLivePlayback();
+
+  for (const part of content.modelTurn?.parts || []) {
+    if (part.inlineData?.data && String(part.inlineData.mimeType || "").startsWith("audio/")) {
+      playLiveAudio(part.inlineData.data);
+    }
+  }
+
+  if (content.turnComplete) {
+    void persistLiveTurn();
+    $("voice-status-title").textContent = "Слушаю";
+    $("voice-status-text").textContent = "Можешь продолжать. Перебивать помощника можно в любой момент.";
+  }
+}
+
+function connectLiveSocket(resume = false) {
+  return new Promise((resolve, reject) => {
+    const url = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained?access_token=" +
+      encodeURIComponent(liveVoice.token);
+    const socket = new WebSocket(url);
+    liveVoice.socket = socket;
+    let setupComplete = false;
+    let settled = false;
+
+    const setupConfig = {
+      responseModalities: ["AUDIO"],
+      systemInstruction: {
+        parts: [{
+          text: liveVoice.systemInstruction
+        }]
+      },
+      inputAudioTranscription: { languageCodes: ["ru-RU"] },
+      outputAudioTranscription: {},
+      sessionResumption: resume && liveVoice.resumeHandle
+        ? { handle: liveVoice.resumeHandle }
+        : {},
+      contextWindowCompression: { slidingWindow: {} },
+      speechConfig: {
+        voiceConfig: {
+          prebuiltVoiceConfig: { voiceName: "Aoede" }
+        }
+      }
+    };
+
+    socket.onopen = () => {
+      socket.send(JSON.stringify({
+        setup: {
+          model: "models/gemini-3.8-live",
+          ...setupConfig
+        }
+      }));
+    };
+
+    socket.onmessage = event => {
+      let message;
+      try {
+        message = JSON.parse(typeof event.data === "string" ? event.data : "");
+      } catch {
+        return;
+      }
+      if (message.setupComplete && !setupComplete) {
+        setupComplete = true;
+        liveVoice.reconnectAttempts = 0;
+        if (!settled) {
+          settled = true;
+          resolve();
+        }
+      }
+      if (message.error) {
+        const description = message.error.message || "Gemini Live API вернул ошибку.";
+        if (!setupComplete && !settled) {
+          settled = true;
+          reject(new Error(description));
+        } else {
+          $("voice-status-title").textContent = "Проблема соединения";
+          $("voice-status-text").textContent = description;
+        }
+      }
+      handleLiveMessage(message);
+    };
+
+    socket.onerror = () => {
+      if (!setupComplete && !settled) {
+        settled = true;
+        reject(new Error("Не удалось подключиться к голосовому сервису."));
+      }
+    };
+
+    socket.onclose = () => {
+      if (liveVoice.socket === socket) liveVoice.socket = null;
+      if (!liveVoice.active) return;
+      if (!setupComplete && !settled) {
+        settled = true;
+        reject(new Error("Голосовое соединение закрылось до начала разговора."));
+        return;
+      }
+
+      if (
+        liveVoice.resumeHandle &&
+        liveVoice.tokenExpiresAt > Date.now() + 10000 &&
+        liveVoice.reconnectAttempts < 3
+      ) {
+        liveVoice.reconnectAttempts += 1;
+        $("voice-status-title").textContent = "Восстанавливаю связь…";
+        window.setTimeout(() => {
+          if (liveVoice.active) {
+            connectLiveSocket(true).catch(error => {
+              $("voice-status-title").textContent = "Соединение прервано";
+              $("voice-status-text").textContent = error.message || "Нажми на микрофон, чтобы начать заново.";
+              void stopLiveVoice({ persist: true });
+            });
+          }
+        }, 700);
+      } else {
+        $("voice-status-title").textContent = "Соединение завершено";
+        $("voice-status-text").textContent = "Сеанс закончился. Нажми на микрофон, чтобы начать новый разговор.";
+        void stopLiveVoice({ persist: true });
+      }
+    };
+  });
+}
+
+async function startLiveAudioCapture() {
+  if (!navigator.mediaDevices?.getUserMedia || !window.AudioContext) {
+    throw new Error("Этот браузер не поддерживает потоковый звук. Попробуй обновить браузер.");
+  }
+
+  liveVoice.stream = await navigator.mediaDevices.getUserMedia({
+    audio: {
+      channelCount: 1,
+      echoCancellation: true,
+      noiseSuppression: true,
+      autoGainControl: true
+    }
+  });
+
+  liveVoice.audioContext = new AudioContext();
+  await liveVoice.audioContext.resume();
+
+  liveVoice.inputSource = liveVoice.audioContext.createMediaStreamSource(liveVoice.stream);
+  liveVoice.processor = liveVoice.audioContext.createScriptProcessor(4096, 1, 1);
+  liveVoice.silentGain = liveVoice.audioContext.createGain();
+  liveVoice.silentGain.gain.value = 0;
+
+  liveVoice.processor.onaudioprocess = event => {
+    const socket = liveVoice.socket;
+    if (!liveVoice.active || !socket || socket.readyState !== WebSocket.OPEN) return;
+    const data = pcm16Base64(event.inputBuffer.getChannelData(0), liveVoice.audioContext.sampleRate);
+    if (!data) return;
+    socket.send(JSON.stringify({
+      realtimeInput: {
+        audio: { data, mimeType: "audio/pcm;rate=16000" }
+      }
+    }));
+  };
+
+  liveVoice.inputSource.connect(liveVoice.processor);
+  liveVoice.processor.connect(liveVoice.silentGain);
+  liveVoice.silentGain.connect(liveVoice.audioContext.destination);
+}
+
+async function startLiveVoice() {
+  if (liveVoice.active || state.busy) return;
+  const consent = window.confirm(
+    "Голосовой диалог передаёт аудио в Google Gemini для обработки. " +
+    "На бесплатном уровне Google может использовать отправленные данные для улучшения продуктов; " +
+    "на платном уровне данные не используются таким образом. Продолжить?"
+  );
+  if (!consent) return;
+
+  liveVoice.active = true;
+  liveVoice.currentUserText = "";
+  liveVoice.currentAssistantText = "";
+  liveVoice.resumeHandle = "";
+  liveVoice.reconnectAttempts = 0;
+  $("voice-mic-button").disabled = true;
+  $("voice-status-title").textContent = "Подключаю голосовой диалог…";
+  $("voice-status-text").textContent = "Запрашиваю защищённое соединение.";
+
+  try {
+    await startLiveAudioCapture();
+    const data = await api("/api/family/live-token", {
+      method: "POST",
+      body: JSON.stringify({
+        conversationId: state.conversationId,
+        category: state.chatCategory,
+        mode: $("agent-mode").value
+      })
+    });
+    if (!data.token || !data.conversationId || !data.systemInstruction) {
+      throw new Error("Сервис не подготовил голосовую сессию.");
+    }
+
+    liveVoice.token = data.token;
+    liveVoice.tokenExpiresAt = Date.parse(data.expiresAt || "") || (Date.now() + 25 * 60 * 1000);
+    liveVoice.systemInstruction = data.systemInstruction;
+    state.conversationId = data.conversationId;
+    storeConversationId(state.conversationId, state.chatCategory);
+    await loadConversationList();
+
+    await connectLiveSocket(false);
+    $("voice-orb").classList.add("listening");
+    $("voice-mic-button").classList.add("live-active");
+    $("voice-mic-button").textContent = "■";
+    $("voice-mic-button").setAttribute("aria-label", "Завершить голосовой диалог");
+    $("voice-stop-button").disabled = false;
+    $("voice-stop-button").textContent = "Завершить разговор";
+    $("voice-status-title").textContent = "Слушаю";
+    $("voice-status-text").textContent = "Говори свободно. Можно перебивать помощника.";
+  } catch (error) {
+    $("voice-status-title").textContent = "Не удалось подключиться";
+    $("voice-status-text").textContent = error.message || "Попробуй ещё раз.";
+    await stopLiveVoice({ persist: false, quiet: true });
+  } finally {
+    $("voice-mic-button").disabled = false;
+  }
+}
+
+async function stopLiveVoice(options = {}) {
+  const shouldPersist = options.persist !== false;
+  liveVoice.active = false;
+  if (shouldPersist) await persistLiveTurn();
+
+  const socket = liveVoice.socket;
+  liveVoice.socket = null;
+  if (socket && socket.readyState < WebSocket.CLOSING) {
+    try { socket.close(1000, "User ended voice session"); } catch { /* Already closed. */ }
+  }
+
+  clearLivePlayback();
+  if (liveVoice.processor) {
+    liveVoice.processor.onaudioprocess = null;
+    try { liveVoice.processor.disconnect(); } catch {}
+  }
+  if (liveVoice.inputSource) {
+    try { liveVoice.inputSource.disconnect(); } catch {}
+  }
+  if (liveVoice.silentGain) {
+    try { liveVoice.silentGain.disconnect(); } catch {}
+  }
+  if (liveVoice.stream) {
+    liveVoice.stream.getTracks().forEach(track => track.stop());
+  }
+  if (liveVoice.audioContext) {
+    try { await liveVoice.audioContext.close(); } catch {}
+  }
+
+  liveVoice.stream = null;
+  liveVoice.audioContext = null;
+  liveVoice.inputSource = null;
+  liveVoice.processor = null;
+  liveVoice.silentGain = null;
+  liveVoice.token = "";
+  liveVoice.tokenExpiresAt = 0;
+  liveVoice.resumeHandle = "";
+  liveVoice.reconnectAttempts = 0;
+  $("voice-orb").classList.remove("listening", "speaking");
+  $("voice-mic-button").classList.remove("live-active");
+  $("voice-mic-button").textContent = "🎙";
+  $("voice-mic-button").setAttribute("aria-label", "Начать голосовой диалог");
+  $("voice-stop-button").disabled = true;
+  $("voice-stop-button").textContent = "Остановить";
+  if (!options.quiet) {
+    $("voice-status-title").textContent = "Голосовой диалог завершён";
+    $("voice-status-text").textContent = "История разговора сохранена. Можно продолжить текстом или начать новый голосовой разговор.";
+  }
+}
+
+window.addEventListener("pagehide", () => {
+  if (liveVoice.active) void stopLiveVoice({ persist: false, quiet: true });
+});
+
 function setConversationMode(mode) {
   state.conversationMode = mode;
   const voice = mode === "voice";
@@ -638,6 +1431,7 @@ function setConversationMode(mode) {
   $("voice-panel").classList.toggle("hidden", !voice);
   $("chat-form").classList.toggle("voice-active", voice);
   if (!voice) {
+    if (liveVoice.active) void stopLiveVoice({ persist: true, quiet: true });
     voiceFinalText = "";
     if (voiceRecognition) {
       voiceRecognition.onend = null;
@@ -651,7 +1445,12 @@ function setConversationMode(mode) {
     if ("speechSynthesis" in window) window.speechSynthesis.cancel();
   } else {
     $("voice-status-title").textContent = "Голосовой режим";
-    $("voice-status-text").textContent = "Нажми на микрофон и задай вопрос голосом.";
+    $("voice-status-text").textContent = state.config?.liveVoiceReady
+      ? "Нажми на микрофон и говори свободно — можно перебивать помощника."
+      : "Непрерывный диалог пока выключен. Сейчас доступна отправка отдельной голосовой записи.";
+    $("voice-support-note").textContent = state.config?.liveVoiceReady
+      ? "Аудио передаётся Google Gemini. Перед началом появится предупреждение о приватности."
+      : "Сейчас доступна отправка короткой голосовой записи: Cloudflare Whisper распознаёт речь, а помощник отвечает через Cloudflare.";
   }
 }
 
@@ -746,9 +1545,17 @@ async function startRecordedVoice() {
 
 $("text-mode-button").addEventListener("click", () => setConversationMode("text"));
 $("voice-mode-button").addEventListener("click", () => setConversationMode("voice"));
-$("voice-stop-button").addEventListener("click", stopVoiceRecognition);
+$("voice-stop-button").addEventListener("click", () => {
+  if (liveVoice.active) void stopLiveVoice();
+  else stopVoiceRecognition();
+});
 
 $("voice-mic-button").addEventListener("click", async () => {
+  if (state.config?.liveVoiceReady) {
+    if (liveVoice.active) await stopLiveVoice();
+    else await startLiveVoice();
+    return;
+  }
   if (state.busy || voiceRecorder?.state === "recording") return;
   prepareSpeechOutput();
   $("voice-status-title").textContent = "Запрашиваю микрофон…";
@@ -780,7 +1587,9 @@ document.querySelectorAll("[data-prompt]").forEach(button => {
 $("new-chat").addEventListener("click", newChat);
 
 function showView(view) {
-  if (view !== "chat" && state.conversationMode === "voice") {
+  const isPersonalChat = view === "chat" || view === "work";
+  if (!isPersonalChat && state.conversationMode === "voice") {
+    if (liveVoice.active) void stopLiveVoice({ persist: true, quiet: true });
     if (voiceRecognition) {
       voiceRecognition.onend = null;
       try { voiceRecognition.stop(); } catch { /* already stopped */ }
@@ -789,30 +1598,62 @@ function showView(view) {
     if (voiceRecorder?.state === "recording") stopVoiceRecognition();
     if ("speechSynthesis" in window) window.speechSynthesis.cancel();
   }
+
   state.currentView = view;
-  $("chat-view").classList.toggle("hidden", view !== "chat");
+  $("chat-view").classList.toggle("hidden", !isPersonalChat);
+  $("group-chat-view").classList.toggle("hidden", view !== "group-chat");
   $("memory-view").classList.toggle("hidden", view !== "memory");
   $("family-view").classList.toggle("hidden", view !== "family");
+
+  const showPersonalChatList = isPersonalChat;
+  $("conversation-heading").classList.toggle("hidden", !showPersonalChatList);
+  $("conversation-list").classList.toggle("hidden", !showPersonalChatList);
+  $("new-chat").classList.toggle("hidden", !showPersonalChatList);
 
   document.querySelectorAll(".nav-item").forEach(button => {
     button.classList.toggle("active", button.dataset.view === view);
   });
 
   const labels = {
-    chat: ["ВАШ ЛИЧНЫЙ ПОМОЩНИК", "Общение"],
+    chat: ["ЛИЧНОЕ ОБЩЕНИЕ", "Общение"],
+    work: ["РАБОТА И УЧЁБА", "Работа / Учёба"],
+    "group-chat": ["ОБЩЕЕ ПРОСТРАНСТВО СЕМЬИ", "Семейный чат"],
     memory: ["ВАША ПЕРСОНАЛЬНАЯ ПАМЯТЬ", "Моя память"],
     family: ["ОБЩЕЕ СЕМЕЙНОЕ ПРОСТРАНСТВО", "Семья"]
   };
   $("view-eyebrow").textContent = labels[view][0];
   $("view-title").textContent = labels[view][1];
+  const compactGroupHeader = view === "group-chat";
+  $("view-eyebrow").classList.toggle("hidden", compactGroupHeader);
+  $("privacy-label").classList.toggle("hidden", compactGroupHeader);
+  $("privacy-label-text").textContent =
+    view === "group-chat" ? "Общая переписка семьи" : "Приватный профиль";
+  $("privacy-label").classList.toggle("group-mode", compactGroupHeader);
 
   if (view === "memory") loadMemories();
   if (view === "family") refreshFamily();
-  $("sidebar").classList?.remove("open");
+  if (view === "group-chat") {
+    updatePushButton();
+    loadGroupMessages({ reset: true });
+    if (!state.groupChatPollTimer) {
+      state.groupChatPollTimer = window.setInterval(() => {
+        if (state.currentView === "group-chat") loadGroupMessages({ silent: true });
+      }, 5000);
+    }
+  } else if (state.groupChatPollTimer) {
+    window.clearInterval(state.groupChatPollTimer);
+    state.groupChatPollTimer = null;
+  }
+  closeMobileMenu();
 }
 
 document.querySelectorAll(".nav-item").forEach(button => {
-  button.addEventListener("click", () => showView(button.dataset.view));
+  button.addEventListener("click", () => {
+    const view = button.dataset.view;
+    if (view === "chat") openChatSpace("personal");
+    else if (view === "work") openChatSpace("work");
+    else showView(view);
+  });
 });
 
 async function loadMemories() {
@@ -958,11 +1799,29 @@ $("create-invite").addEventListener("click", async () => {
   }
 });
 
+function setMobileMenuOpen(open) {
+  const sidebar = $("sidebar");
+  const button = $("mobile-menu");
+  const isOpen = Boolean(open);
+  sidebar.classList.toggle("open", isOpen);
+  button.setAttribute("aria-expanded", String(isOpen));
+  button.setAttribute("aria-label", isOpen ? "Закрыть меню" : "Открыть меню");
+}
+
+function closeMobileMenu() {
+  setMobileMenuOpen(false);
+}
+
 $("mobile-menu").addEventListener("click", () => {
-  $("sidebar").classList.toggle("open");
+  setMobileMenuOpen(!$("sidebar").classList.contains("open"));
+});
+$("sidebar-backdrop").addEventListener("click", closeMobileMenu);
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape") closeMobileMenu();
 });
 
 async function signOut() {
+  if (liveVoice.active) await stopLiveVoice({ persist: true, quiet: true });
   try {
     if (state.session?.access_token && state.config?.authReady) {
       await fetch(state.config.supabaseUrl + "/auth/v1/logout", {
@@ -974,39 +1833,102 @@ async function signOut() {
       });
     }
   } catch { /* Local session is still cleared. */ }
-  saveSession(null);
+  await saveSession(null);
   state.profile = null;
   state.conversationId = null;
   localStorage.removeItem("familyAssistantConversation");
+  localStorage.removeItem("familyAssistantConversation:personal");
+  localStorage.removeItem("familyAssistantConversation:work");
+  if (state.groupChatPollTimer) {
+    window.clearInterval(state.groupChatPollTimer);
+    state.groupChatPollTimer = null;
+  }
+  state.groupMessageIds.clear();
   showAuth();
 }
 
 $("signout-button").addEventListener("click", signOut);
 $("setup-signout").addEventListener("click", signOut);
 
+async function showBootError(message) {
+  $("auth-view").classList.add("hidden");
+  $("setup-view").classList.add("hidden");
+  $("workspace-view").classList.add("hidden");
+  $("boot-view").classList.remove("hidden");
+  $("boot-message").textContent = message;
+  $("boot-spinner").classList.add("hidden");
+  const retryButton = $("boot-retry");
+  retryButton.disabled = false;
+  retryButton.classList.remove("hidden");
+}
+
 async function start() {
   try {
-    await loadConfig();
-    state.session = readSession();
+    // Read the persistent session before network requests so a temporary
+    // configuration/API failure never looks like a request to log in again.
+    state.session = await readSession();
 
-    if (state.session) {
-      try {
-        await afterLogin();
+    try {
+      await loadConfig();
+    } catch (error) {
+      if (state.session) {
+        await showBootError("Не удалось подключиться к сервису. Сохранённый вход на месте. Нажми «Повторить подключение».");
+      } else {
+        showAuth();
+        setMessage("auth-message", error.message || "Не удалось запустить приложение.");
+      }
+      return;
+    }
+
+    if (!state.session) {
+      showAuth();
+      return;
+    }
+
+    let profile;
+    try {
+      profile = await api("/api/family/profile");
+    } catch (firstError) {
+      if (!state.session) {
+        showAuth();
         return;
-      } catch (error) {
-        if (error.message?.includes("Supabase public key")) {
-          setMessage("auth-message", error.message);
-        } else {
-          saveSession(null);
+      }
+      // A cold start or brief network interruption should recover silently.
+      await new Promise(resolve => window.setTimeout(resolve, 700));
+      try {
+        profile = await api("/api/family/profile");
+      } catch (secondError) {
+        if (!state.session) {
+          showAuth();
+          return;
         }
+        console.warn("Saved session is intact; startup API is temporarily unavailable.", secondError);
+        await showBootError("Не удалось подключиться. Сохранённый вход не удалён. Нажми «Повторить подключение».");
+        return;
       }
     }
-    showAuth();
+
+    await enterWithProfile(profile);
   } catch (error) {
-    showAuth();
-    setMessage("auth-message", error.message || "Не удалось запустить приложение.");
+    if (state.session) {
+      console.warn("Family app startup failed while the saved session is intact.", error);
+      await showBootError("Сохранённый вход на месте. Не удалось завершить запуск. Нажми «Повторить подключение».");
+    } else {
+      showAuth();
+      setMessage("auth-message", error.message || "Не удалось запустить приложение.");
+    }
   }
 }
+
+$("boot-retry").addEventListener("click", async () => {
+  const button = $("boot-retry");
+  button.disabled = true;
+  button.classList.add("hidden");
+  $("boot-message").textContent = "Повторно подключаемся к семейному пространству";
+  $("boot-spinner").classList.remove("hidden");
+  await start();
+  button.disabled = false;
+});
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
