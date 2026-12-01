@@ -175,8 +175,10 @@
           </div>
           <div id="group-chat-messages" class="group-chat-messages" aria-live="polite" aria-relevant="additions"></div>
           <form id="group-chat-form" class="group-chat-composer">
-            <textarea id="group-chat-input" rows="1" maxlength="6000" placeholder="Напиши всей семье..." aria-label="Сообщение для семейного чата"></textarea>
-            <button id="group-chat-send" class="send-btn" type="submit" aria-label="Отправить сообщение">Отправить <span>➤</span></button>
+            <div class="group-chat-input-shell">
+              <textarea id="group-chat-input" rows="1" maxlength="6000" placeholder="Напиши всей семье..." aria-label="Сообщение для семейного чата"></textarea>
+              <button id="group-chat-send" class="send-btn" type="submit" aria-label="Отправить сообщение">Отправить <span>➤</span></button>
+            </div>
           </form>
         </section>
 
