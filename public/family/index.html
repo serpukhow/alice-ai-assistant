@@ -154,11 +154,9 @@
               </div>
             </div>
           </div>
-          <form id="chat-form" class="composer">
-            <textarea id="chat-input" rows="1" maxlength="6000" placeholder="Напиши сообщение..." aria-label="Сообщение"></textarea>
-            <div class="composer-bottom">
-              <button id="send-button" class="send-btn" type="submit" aria-label="Отправить сообщение">Отправить <span>➤</span></button>
-            </div>
+          <form id="chat-form" class="composer" style="display:flex;align-items:center;gap:8px;flex-wrap:nowrap">
+            <textarea id="chat-input" rows="1" maxlength="6000" placeholder="Напиши сообщение..." aria-label="Сообщение" style="flex:1 1 0;width:0;min-width:0;min-height:38px;margin:0;padding:8px 7px"></textarea>
+            <button id="send-button" class="send-btn" type="submit" aria-label="Отправить сообщение" style="flex:0 0 auto;align-self:center;white-space:nowrap;margin:0">Отправить <span>➤</span></button>
           </form>
         </section>
 
