@@ -163,3 +163,32 @@
 /* Live voice conversation states */
 .voice-mic-button.live-active{background:#263f78;box-shadow:0 7px 22px rgba(38,63,120,.25)}
 .voice-orb.speaking{animation:voice-pulse 1.1s ease-in-out infinite;box-shadow:0 0 0 12px rgba(51,111,224,.08),0 0 0 24px rgba(51,111,224,.04)}
+
+
+/* Minimal voice mode: keep only mode switch, voice status, microphone and stop. */
+#chat-view.voice-mode{
+  display:flex;
+  flex-direction:column;
+  min-height:0;
+}
+#chat-view.voice-mode .chat-toolbar-left,
+#chat-view.voice-mode #chat-messages,
+#chat-view.voice-mode #chat-form,
+#chat-view.voice-mode .voice-support-note{
+  display:none!important;
+}
+#chat-view.voice-mode .chat-toolbar{
+  justify-content:flex-end;
+  flex:0 0 auto;
+}
+#chat-view.voice-mode .voice-panel{
+  flex:1 1 auto;
+  min-height:0;
+  padding:32px 16px;
+}
+@media(max-width:650px){
+  #chat-view.voice-mode .voice-panel{
+    min-height:0;
+    padding:24px 10px;
+  }
+}

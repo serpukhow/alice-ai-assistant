@@ -1448,6 +1448,7 @@ window.addEventListener("pagehide", () => {
 function setConversationMode(mode) {
   state.conversationMode = mode;
   const voice = mode === "voice";
+  $("chat-view").classList.toggle("voice-mode", voice);
   $("text-mode-button").classList.toggle("active", !voice);
   $("voice-mode-button").classList.toggle("active", voice);
   $("text-mode-button").setAttribute("aria-pressed", String(!voice));
