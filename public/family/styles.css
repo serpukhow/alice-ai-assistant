@@ -122,46 +122,54 @@
 .push-toggle:disabled{opacity:.55;cursor:not-allowed}
 @media(max-width:650px){.group-chat-head-actions{gap:6px}.push-toggle{font-size:9px;padding:7px 8px;white-space:normal;max-width:145px}}
 
-/* Messenger-style family composer: textarea and button are direct flex children. */
-.group-chat-composer{
-  display:flex !important;
-  flex-direction:row !important;
-  flex-wrap:nowrap !important;
+/* Hard two-column layout for the family chat composer. */
+#group-chat-form.group-chat-composer{
+  position:relative !important;
+  display:grid !important;
+  grid-template-columns:minmax(0,1fr) max-content !important;
+  grid-template-rows:minmax(42px,auto) !important;
+  grid-auto-flow:row !important;
   align-items:center !important;
-  justify-content:stretch;
-  gap:8px;
-  width:100%;
-  min-width:0;
-  box-sizing:border-box;
-  padding:8px 10px;
+  column-gap:8px !important;
+  row-gap:0 !important;
+  width:100% !important;
+  min-width:0 !important;
+  padding:7px 9px !important;
+  box-sizing:border-box !important;
 }
-.group-chat-composer > #group-chat-input{
-  display:block;
-  flex:1 1 0%;
-  width:0;
-  min-width:0;
-  max-width:none;
-  min-height:40px;
-  margin:0;
-  padding:9px 5px;
-  box-sizing:border-box;
-}
-.group-chat-composer > #group-chat-send{
-  display:inline-flex !important;
-  flex:0 0 auto !important;
-  align-items:center;
-  justify-content:center;
-  width:auto !important;
-  min-width:82px;
-  min-height:40px;
+#group-chat-form.group-chat-composer > #group-chat-input{
+  grid-column:1 !important;
+  grid-row:1 !important;
+  display:block !important;
+  position:static !important;
+  width:100% !important;
+  min-width:0 !important;
+  max-width:100% !important;
+  min-height:42px !important;
   margin:0 !important;
-  padding:0 12px;
-  white-space:nowrap;
-  box-sizing:border-box;
+  padding:9px 5px !important;
+  box-sizing:border-box !important;
+  resize:none;
+}
+#group-chat-form.group-chat-composer > #group-chat-send{
+  grid-column:2 !important;
+  grid-row:1 !important;
+  display:inline-flex !important;
+  position:static !important;
+  align-self:center !important;
+  justify-self:end !important;
+  width:max-content !important;
+  min-width:82px !important;
+  max-width:none !important;
+  min-height:40px !important;
+  margin:0 !important;
+  padding:0 12px !important;
+  white-space:nowrap !important;
+  box-sizing:border-box !important;
 }
 @media(max-width:420px){
-  .group-chat-composer{gap:7px;padding:7px 8px}
-  .group-chat-composer > #group-chat-send{min-width:76px;padding:0 9px;font-size:10px}
+  #group-chat-form.group-chat-composer{column-gap:6px !important;padding:6px 7px !important}
+  #group-chat-form.group-chat-composer > #group-chat-send{min-width:76px !important;padding:0 9px !important;font-size:10px !important}
 }
 
 /* Startup retry stays within the loading screen; it must not suggest a new login. */
