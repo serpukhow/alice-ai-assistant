@@ -6,9 +6,6 @@
     },
     "api/family/*.js": {
       "maxDuration": 30
-    },
-    "api/family/silero-import.js": {
-      "maxDuration": 60
     }
   }
 }
