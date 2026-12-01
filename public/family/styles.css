@@ -163,3 +163,6 @@
   .group-chat-composer{gap:7px;padding:7px 8px}
   .group-chat-composer > #group-chat-send{min-width:76px;padding:0 9px;font-size:10px}
 }
+
+/* Startup retry stays within the loading screen; it must not suggest a new login. */
+.boot-retry{min-width:190px;padding:11px 16px}

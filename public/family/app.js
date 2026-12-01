@@ -325,21 +325,36 @@ function renderProfile() {
   });
 }
 
-async function afterLogin() {
-  const profile = await api("/api/family/profile");
+async function enterWithProfile(profile) {
   state.profile = profile;
   if (!profile.family) {
     showSetup();
     return;
   }
   showWorkspace();
-  await openChatSpace("personal", true);
-  try { await syncPushSubscription(); } catch (error) {
+  try {
+    await openChatSpace("personal", true);
+  } catch (error) {
+    console.warn("Chat list could not be loaded during startup.", error);
+    toast("Не удалось загрузить список диалогов. Попробуй обновить страницу.");
+  }
+  try {
+    await syncPushSubscription();
+  } catch (error) {
     console.info("Push subscription sync is temporarily unavailable.");
   }
-  await updatePushButton();
+  try {
+    await updatePushButton();
+  } catch (error) {
+    console.info("Push notification status is temporarily unavailable.");
+  }
   const requestedView = new URLSearchParams(window.location.search).get("view");
   if (requestedView === "group-chat") showView("group-chat");
+}
+
+async function afterLogin() {
+  const profile = await api("/api/family/profile");
+  await enterWithProfile(profile);
 }
 
 function isDigits(value) {
@@ -1378,36 +1393,85 @@ async function signOut() {
 $("signout-button").addEventListener("click", signOut);
 $("setup-signout").addEventListener("click", signOut);
 
+async function showBootError(message) {
+  $("auth-view").classList.add("hidden");
+  $("setup-view").classList.add("hidden");
+  $("workspace-view").classList.add("hidden");
+  $("boot-view").classList.remove("hidden");
+  $("boot-message").textContent = message;
+  $("boot-spinner").classList.add("hidden");
+  const retryButton = $("boot-retry");
+  retryButton.disabled = false;
+  retryButton.classList.remove("hidden");
+}
+
 async function start() {
   try {
-    await loadConfig();
+    // Read the persistent session before network requests so a temporary
+    // configuration/API failure never looks like a request to log in again.
     state.session = await readSession();
 
-    if (state.session) {
-      try {
-        await afterLogin();
+    try {
+      await loadConfig();
+    } catch (error) {
+      if (state.session) {
+        await showBootError("Не удалось подключиться к сервису. Сохранённый вход на месте. Нажми «Повторить подключение».");
+      } else {
+        showAuth();
+        setMessage("auth-message", error.message || "Не удалось запустить приложение.");
+      }
+      return;
+    }
+
+    if (!state.session) {
+      showAuth();
+      return;
+    }
+
+    let profile;
+    try {
+      profile = await api("/api/family/profile");
+    } catch (firstError) {
+      if (!state.session) {
+        showAuth();
         return;
-      } catch (error) {
+      }
+      // A cold start or brief network interruption should recover silently.
+      await new Promise(resolve => window.setTimeout(resolve, 700));
+      try {
+        profile = await api("/api/family/profile");
+      } catch (secondError) {
         if (!state.session) {
           showAuth();
           return;
         }
-        showAuth();
-        setMessage(
-          "auth-message",
-          "Не удалось проверить сохранённый вход. Данные сессии не удалены. Проверь интернет и повтори попытку.",
-          "info"
-        );
-        $("auth-submit").disabled = false;
+        console.warn("Saved session is intact; startup API is temporarily unavailable.", secondError);
+        await showBootError("Не удалось подключиться. Сохранённый вход не удалён. Нажми «Повторить подключение».");
         return;
       }
     }
-    showAuth();
+
+    await enterWithProfile(profile);
   } catch (error) {
-    showAuth();
-    setMessage("auth-message", error.message || "Не удалось запустить приложение.");
+    if (state.session) {
+      console.warn("Family app startup failed while the saved session is intact.", error);
+      await showBootError("Сохранённый вход на месте. Не удалось завершить запуск. Нажми «Повторить подключение».");
+    } else {
+      showAuth();
+      setMessage("auth-message", error.message || "Не удалось запустить приложение.");
+    }
   }
 }
+
+$("boot-retry").addEventListener("click", async () => {
+  const button = $("boot-retry");
+  button.disabled = true;
+  button.classList.add("hidden");
+  $("boot-message").textContent = "Повторно подключаемся к семейному пространству";
+  $("boot-spinner").classList.remove("hidden");
+  await start();
+  button.disabled = false;
+});
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
