@@ -62,13 +62,13 @@ async function loadConfig() {
   if (!state.config.authReady) {
     setMessage(
       "auth-message",
-      "В тестовом окружении ещё не задан публичный ключ Supabase. Добавь SUPABASE_PUBLISHABLE_KEY в Vercel Preview."
+      "Сервис авторизации временно недоступен. Попробуй позже."
     );
     $("auth-submit").disabled = true;
   } else if (!state.config.passwordLoginReady) {
     setMessage(
       "auth-message",
-      "На сервере не настроен вход по общему паролю. Проверь SUPABASE_SECRET_KEY и FAMILY_SHARED_PASSWORD в Vercel Preview."
+      "Вход временно недоступен. Обратись к владельцу приложения."
     );
     $("auth-submit").disabled = true;
   } else {
@@ -79,7 +79,7 @@ async function loadConfig() {
 
 async function supabaseAuth(path, payload) {
   if (!state.config?.authReady) {
-    throw new Error("Не настроен SUPABASE_PUBLISHABLE_KEY в Vercel Preview.");
+    throw new Error("Сервис авторизации временно недоступен. Попробуй позже.");
   }
   const response = await fetch(state.config.supabaseUrl + "/auth/v1/" + path, {
     method: "POST",
