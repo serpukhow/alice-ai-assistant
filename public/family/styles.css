@@ -192,3 +192,7 @@
     padding:24px 10px;
   }
 }
+
+.silero-voice-control{display:flex;align-items:center;justify-content:center;gap:8px;margin:10px auto 14px;max-width:260px}
+.silero-voice-control label{color:var(--muted,#777);font-size:13px;white-space:nowrap}
+.silero-voice-control select{max-width:190px}

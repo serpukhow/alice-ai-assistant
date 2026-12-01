@@ -895,68 +895,20 @@ function labelForAgent(mode) {
   })[mode] || "Семейный помощник";
 }
 
-function prepareSpeechOutput() {
-  if (!("speechSynthesis" in window) || !("SpeechSynthesisUtterance" in window)) return;
-  try {
-    const synth = window.speechSynthesis;
-    synth.cancel();
-    const unlock = new SpeechSynthesisUtterance("а");
-    unlock.lang = "ru-RU";
-    unlock.volume = 0;
-    unlock.rate = 2;
-    unlock.onend = () => synth.resume();
-    synth.speak(unlock);
-    synth.resume();
-  } catch {
-    // Voice playback may be unavailable in some browsers.
-  }
+let sileroAudioContext=null;
+let sileroPreloadPromise=null;
+function prepareSpeechOutput(){
+ try{const A=window.AudioContext||window.webkitAudioContext;if(A&&!sileroAudioContext)sileroAudioContext=new A();
+ if(sileroAudioContext?.state==="suspended")void sileroAudioContext.resume().catch(()=>{});
+ if(window.SileroBrowserTTS&&!sileroPreloadPromise)sileroPreloadPromise=window.SileroBrowserTTS.preload().catch(e=>{sileroPreloadPromise=null;console.info("Silero TTS unavailable:",e?.message||"load failed");return false;});}catch{}
+ if(!("speechSynthesis"in window)||!("SpeechSynthesisUtterance"in window))return;
+ try{const s=window.speechSynthesis;s.cancel();const u=new SpeechSynthesisUtterance("а");u.lang="ru-RU";u.volume=0;u.rate=2;u.onend=()=>s.resume();s.speak(u);s.resume();}catch{}
 }
-
-function splitSpeechText(value, maxLength = 180) {
-  let remaining = String(value || "").replace(/\s+/g, " ").trim();
-  const chunks = [];
-  while (remaining.length > maxLength) {
-    let cut = Math.max(
-      remaining.lastIndexOf(". ", maxLength),
-      remaining.lastIndexOf("! ", maxLength),
-      remaining.lastIndexOf("? ", maxLength),
-      remaining.lastIndexOf("; ", maxLength)
-    );
-    if (cut < maxLength * 0.55) cut = remaining.lastIndexOf(" ", maxLength);
-    if (cut < 1) cut = maxLength;
-    chunks.push(remaining.slice(0, cut + 1).trim());
-    remaining = remaining.slice(cut + 1).trim();
-  }
-  if (remaining) chunks.push(remaining);
-  return chunks;
-}
-
-function speakAnswer(text) {
-  if (!("speechSynthesis" in window) || !text) return;
-  const synth = window.speechSynthesis;
-  synth.cancel();
-  const chunks = splitSpeechText(text);
-  let index = 0;
-
-  const speakNext = () => {
-    if (index >= chunks.length) return;
-    const utterance = new SpeechSynthesisUtterance(chunks[index++]);
-    utterance.lang = "ru-RU";
-    utterance.rate = 1;
-    utterance.onend = () => {
-      if (index < chunks.length) speakNext();
-    };
-    utterance.onerror = event => {
-      if (event.error && !["canceled", "interrupted"].includes(event.error)) {
-        console.warn("Speech synthesis failed:", event.error);
-      }
-    };
-    synth.speak(utterance);
-  };
-
-  synth.resume();
-  speakNext();
-}
+function splitSpeechText(value,maxLength=180){let r=String(value||"").replace(/\\s+/g," ").trim(),a=[];while(r.length>maxLength){let c=Math.max(r.lastIndexOf(". ",maxLength),r.lastIndexOf("! ",maxLength),r.lastIndexOf("? ",maxLength),r.lastIndexOf("; ",maxLength));if(c<maxLength*.55)c=r.lastIndexOf(" ",maxLength);if(c<1)c=maxLength;a.push(r.slice(0,c+1).trim());r=r.slice(c+1).trim();}if(r)a.push(r);return a;}
+function speakAnswerWithSystemVoice(text){if(!("speechSynthesis"in window)||!text)return;const s=window.speechSynthesis;s.cancel();const chunks=splitSpeechText(text);let i=0;const next=()=>{if(i>=chunks.length)return;const u=new SpeechSynthesisUtterance(chunks[i++]);u.lang="ru-RU";u.rate=1;u.onend=()=>{if(i<chunks.length)next();};u.onerror=e=>{if(e.error&&!["canceled","interrupted"].includes(e.error))console.warn("Browser speech synthesis failed:",e.error);};s.speak(u);};s.resume();next();}
+async function speakAnswer(text){if(!text)return;if(window.SileroBrowserTTS&&sileroAudioContext){try{if(!sileroPreloadPromise)sileroPreloadPromise=window.SileroBrowserTTS.preload().catch(e=>{sileroPreloadPromise=null;throw e;});const ready=await Promise.race([sileroPreloadPromise,new Promise(resolve=>window.setTimeout(()=>resolve(false),18000))]);if(ready&&sileroAudioContext.state!=="closed"){const voice=$("silero-voice-select")?.value||"ru_aigul";if(await window.SileroBrowserTTS.speak(text,voice,sileroAudioContext))return;}}catch(e){console.warn("Silero TTS failed; using browser voice:",e?.message||"unknown error");sileroPreloadPromise=null;}}speakAnswerWithSystemVoice(text);}
+async function setupSileroVoiceSelect(){const s=$("silero-voice-select");if(!s||!window.SileroBrowserTTS)return;try{const voices=await window.SileroBrowserTTS.getVoices(),saved=localStorage.getItem("familyAssistantSileroVoice")||"ru_aigul";s.replaceChildren();for(const [id,name,gender] of voices){const o=document.createElement("option");o.value=id;o.textContent=name+(gender==="female"?" · женский":" · мужской");s.append(o);}s.value=voices.some(v=>v[0]===saved)?saved:"ru_aigul";s.addEventListener("change",()=>{try{localStorage.setItem("familyAssistantSileroVoice",s.value);}catch{}});}catch{s.innerHTML='<option value="ru_aigul">Айгуль</option>';}}
+void setupSileroVoiceSelect();
 
 async function sendChatMessage(rawMessage) {
   if (state.busy) return;
@@ -1472,10 +1424,10 @@ function setConversationMode(mode) {
     $("voice-status-title").textContent = "Голосовой режим";
     $("voice-status-text").textContent = state.config?.liveVoiceReady
       ? "Нажми на микрофон и говори свободно — можно перебивать помощника."
-      : "Непрерывный диалог пока выключен. Сейчас доступна отправка отдельной голосовой записи.";
+      : "Пока доступна отправка отдельной голосовой записи. Ответ будет озвучен выбранным голосом Silero.";
     $("voice-support-note").textContent = state.config?.liveVoiceReady
       ? "Аудио передаётся Google Gemini. Перед началом появится предупреждение о приватности."
-      : "Сейчас доступна отправка короткой голосовой записи: Cloudflare Whisper распознаёт речь, а помощник отвечает через Cloudflare.";
+      : "Cloudflare Whisper распознаёт речь. Ответ озвучивается голосом Silero прямо на устройстве; если он недоступен, включится голос браузера.";
   }
 }
 
