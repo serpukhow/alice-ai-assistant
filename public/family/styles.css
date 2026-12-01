@@ -105,3 +105,5 @@
   .conversation-list::-webkit-scrollbar-thumb,
   .content-view::-webkit-scrollbar-thumb{background:rgba(139,153,174,.22)}
 }
+
+.privacy-pill.group-mode{background:#f2f5fb;border-color:#e1e8f2;color:#64758f}
