@@ -4,6 +4,10 @@ const state = {
   profile: null,
   currentView: "chat",
   conversationId: null,
+  chatCategory: "personal",
+  groupMessageIds: new Set(),
+  groupChatLoading: false,
+  groupChatPollTimer: null,
   busy: false
 };
 
@@ -189,6 +193,10 @@ function renderProfile() {
   $("family-title").textContent = state.profile?.family?.name || "Наша семья";
   const memberCount = state.profile?.members?.length || 0;
   $("member-count").textContent = memberCount + " из 4 участников";
+  const names = (state.profile?.members || []).map(person => person.display_name).filter(Boolean);
+  $("group-chat-members").textContent = names.length
+    ? names.join(" · ")
+    : "Сообщения видны всем участникам семейной группы";
   const canInvite = member?.role === "owner" && memberCount < 4;
   $("invite-panel").classList.toggle("hidden", !canInvite);
   const limitNote = $("family-limit-note");
@@ -221,14 +229,7 @@ async function afterLogin() {
     return;
   }
   showWorkspace();
-  await loadConversationList();
-  const savedId = localStorage.getItem("familyAssistantConversation");
-  if (savedId) {
-    try { await openConversation(savedId); }
-    catch { newChat(); }
-  } else {
-    newChat();
-  }
+  await openChatSpace("personal", true);
 }
 
 function isDigits(value) {
@@ -398,19 +399,62 @@ function renderWelcome() {
   $("chat-messages").append(holder);
 }
 
+function conversationStorageKey(category = state.chatCategory) {
+  return "familyAssistantConversation:" + (category === "work" ? "work" : "personal");
+}
+
+function storeConversationId(id, category = state.chatCategory) {
+  const key = conversationStorageKey(category);
+  if (id) localStorage.setItem(key, id);
+  else localStorage.removeItem(key);
+  if (category !== "work") {
+    if (id) localStorage.setItem("familyAssistantConversation", id);
+    else localStorage.removeItem("familyAssistantConversation");
+  }
+}
+
+async function openChatSpace(category, restoreSaved = true) {
+  if (state.busy) {
+    toast("Сначала дождись завершения ответа помощника.");
+    return;
+  }
+  state.chatCategory = category === "work" ? "work" : "personal";
+  const view = state.chatCategory === "work" ? "work" : "chat";
+  state.conversationId = null;
+  $("chat-messages").replaceChildren();
+  renderWelcome();
+  $("chat-agent-label").textContent = "Семейный помощник";
+  showView(view);
+  await loadConversationList();
+
+  const savedId = restoreSaved
+    ? (localStorage.getItem(conversationStorageKey()) ||
+      (state.chatCategory === "personal" ? localStorage.getItem("familyAssistantConversation") : null))
+    : null;
+  if (savedId) {
+    try {
+      await openConversation(savedId);
+      return;
+    } catch {
+      storeConversationId(null);
+    }
+  }
+  newChat();
+}
+
 function newChat() {
   state.conversationId = null;
-  localStorage.removeItem("familyAssistantConversation");
+  storeConversationId(null);
   $("chat-messages").replaceChildren();
   renderWelcome();
   $("chat-agent-label").textContent = "Семейный помощник";
   document.querySelectorAll(".conversation-item").forEach(item => item.classList.remove("active"));
-  showView("chat");
+  showView(state.chatCategory === "work" ? "work" : "chat");
   $("chat-input").focus();
 }
 
 async function loadConversationList() {
-  const data = await api("/api/family/chat");
+  const data = await api("/api/family/chat?category=" + encodeURIComponent(state.chatCategory));
   const list = $("conversation-list");
   list.replaceChildren();
   (data.conversations || []).forEach(conversation => {
@@ -465,14 +509,14 @@ async function deleteConversation(id, title) {
 
     if (wasCurrent) {
       state.conversationId = null;
-      localStorage.removeItem("familyAssistantConversation");
+      storeConversationId(null);
       $("chat-messages").replaceChildren();
       renderWelcome();
       $("chat-agent-label").textContent = "Семейный помощник";
     }
 
     await loadConversationList();
-    if (wasCurrent) showView("chat");
+    if (wasCurrent) showView(state.chatCategory === "work" ? "work" : "chat");
     toast("Диалог удалён");
   } catch (error) {
     toast(error.message || "Не удалось удалить диалог.");
@@ -482,7 +526,8 @@ async function deleteConversation(id, title) {
 async function openConversation(id) {
   const data = await api("/api/family/chat?conversationId=" + encodeURIComponent(id));
   state.conversationId = data.conversation.id;
-  localStorage.setItem("familyAssistantConversation", state.conversationId);
+  state.chatCategory = data.conversation.category === "work" ? "work" : "personal";
+  storeConversationId(state.conversationId, state.chatCategory);
   $("chat-messages").replaceChildren();
   if (!data.messages?.length) renderWelcome();
   (data.messages || []).forEach(item => {
@@ -490,8 +535,105 @@ async function openConversation(id) {
   });
   $("chat-agent-label").textContent = labelForAgent(data.conversation.mode);
   await loadConversationList();
-  showView("chat");
+  showView(state.chatCategory === "work" ? "work" : "chat");
 }
+
+function appendGroupMessage(message) {
+  const container = $("group-chat-messages");
+  const ownMessage = message.user_id === state.profile?.user?.id;
+  const item = document.createElement("article");
+  item.className = "group-message" + (ownMessage ? " own" : "");
+
+  const header = document.createElement("div");
+  header.className = "group-message-header";
+  const sender = document.createElement("strong");
+  sender.textContent = ownMessage ? "Вы" : (message.sender_name || "Участник семьи");
+  const time = document.createElement("time");
+  const timestamp = new Date(message.created_at);
+  time.textContent = Number.isNaN(timestamp.getTime())
+    ? ""
+    : timestamp.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
+  header.append(sender, time);
+
+  const bubble = document.createElement("div");
+  bubble.className = "group-message-bubble";
+  bubble.textContent = message.content || "";
+  item.append(header, bubble);
+  container.append(item);
+}
+
+async function loadGroupMessages({ reset = false, silent = false } = {}) {
+  if (state.groupChatLoading) return;
+  const container = $("group-chat-messages");
+  if (!container) return;
+  const wasNearBottom = container.scrollHeight - container.scrollTop - container.clientHeight < 100;
+  state.groupChatLoading = true;
+
+  try {
+    const data = await api("/api/family/group-chat");
+    if (reset) {
+      container.replaceChildren();
+      state.groupMessageIds.clear();
+    }
+
+    const messages = Array.isArray(data.messages) ? data.messages : [];
+    if (!messages.length && state.groupMessageIds.size === 0) {
+      const empty = document.createElement("p");
+      empty.className = "group-chat-empty";
+      empty.textContent = "Пока здесь нет сообщений. Напиши первым — сообщение увидят все участники семьи.";
+      container.replaceChildren(empty);
+      return;
+    }
+
+    for (const message of messages) {
+      if (!message?.id || state.groupMessageIds.has(message.id)) continue;
+      container.querySelector(".group-chat-empty")?.remove();
+      appendGroupMessage(message);
+      state.groupMessageIds.add(message.id);
+    }
+
+    if (reset || wasNearBottom) container.scrollTop = container.scrollHeight;
+  } catch (error) {
+    if (!silent) {
+      container.replaceChildren();
+      const message = document.createElement("p");
+      message.className = "group-chat-empty error";
+      message.textContent = error.message || "Не удалось загрузить семейный чат.";
+      container.append(message);
+    }
+  } finally {
+    state.groupChatLoading = false;
+  }
+}
+
+$("group-chat-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const input = $("group-chat-input");
+  const message = input.value.trim();
+  if (!message) return;
+
+  const button = $("group-chat-send");
+  button.disabled = true;
+  try {
+    await api("/api/family/group-chat", {
+      method: "POST",
+      body: JSON.stringify({ message })
+    });
+    input.value = "";
+    input.style.height = "auto";
+    await loadGroupMessages();
+  } catch (error) {
+    toast(error.message || "Не удалось отправить сообщение.");
+  } finally {
+    button.disabled = false;
+    input.focus();
+  }
+});
+
+$("group-chat-input").addEventListener("input", event => {
+  event.target.style.height = "auto";
+  event.target.style.height = Math.min(event.target.scrollHeight, 140) + "px";
+});
 
 function labelForAgent(mode) {
   return ({
@@ -584,12 +726,13 @@ async function sendChatMessage(rawMessage) {
       body: JSON.stringify({
         message,
         conversationId: state.conversationId,
+        category: state.chatCategory,
         mode: $("agent-mode").value
       })
     });
     typing.remove();
     state.conversationId = data.conversationId;
-    localStorage.setItem("familyAssistantConversation", state.conversationId);
+    storeConversationId(state.conversationId, state.chatCategory);
     addMessage("assistant", data.answer, data.agent?.label || "Помощник");
     $("chat-agent-label").textContent = data.agent?.label || "Семейный помощник";
     $("last-provider").textContent = "Ответ: " + data.provider;
@@ -780,7 +923,8 @@ document.querySelectorAll("[data-prompt]").forEach(button => {
 $("new-chat").addEventListener("click", newChat);
 
 function showView(view) {
-  if (view !== "chat" && state.conversationMode === "voice") {
+  const isPersonalChat = view === "chat" || view === "work";
+  if (!isPersonalChat && state.conversationMode === "voice") {
     if (voiceRecognition) {
       voiceRecognition.onend = null;
       try { voiceRecognition.stop(); } catch { /* already stopped */ }
@@ -789,17 +933,26 @@ function showView(view) {
     if (voiceRecorder?.state === "recording") stopVoiceRecognition();
     if ("speechSynthesis" in window) window.speechSynthesis.cancel();
   }
+
   state.currentView = view;
-  $("chat-view").classList.toggle("hidden", view !== "chat");
+  $("chat-view").classList.toggle("hidden", !isPersonalChat);
+  $("group-chat-view").classList.toggle("hidden", view !== "group-chat");
   $("memory-view").classList.toggle("hidden", view !== "memory");
   $("family-view").classList.toggle("hidden", view !== "family");
+
+  const showPersonalChatList = isPersonalChat;
+  $("conversation-heading").classList.toggle("hidden", !showPersonalChatList);
+  $("conversation-list").classList.toggle("hidden", !showPersonalChatList);
+  $("new-chat").classList.toggle("hidden", !showPersonalChatList);
 
   document.querySelectorAll(".nav-item").forEach(button => {
     button.classList.toggle("active", button.dataset.view === view);
   });
 
   const labels = {
-    chat: ["ВАШ ЛИЧНЫЙ ПОМОЩНИК", "Общение"],
+    chat: ["ЛИЧНОЕ ОБЩЕНИЕ", "Общение"],
+    work: ["РАБОТА И УЧЁБА", "Работа / Учёба"],
+    "group-chat": ["ОБЩЕЕ ПРОСТРАНСТВО СЕМЬИ", "Семейный чат"],
     memory: ["ВАША ПЕРСОНАЛЬНАЯ ПАМЯТЬ", "Моя память"],
     family: ["ОБЩЕЕ СЕМЕЙНОЕ ПРОСТРАНСТВО", "Семья"]
   };
@@ -808,11 +961,27 @@ function showView(view) {
 
   if (view === "memory") loadMemories();
   if (view === "family") refreshFamily();
+  if (view === "group-chat") {
+    loadGroupMessages({ reset: true });
+    if (!state.groupChatPollTimer) {
+      state.groupChatPollTimer = window.setInterval(() => {
+        if (state.currentView === "group-chat") loadGroupMessages({ silent: true });
+      }, 5000);
+    }
+  } else if (state.groupChatPollTimer) {
+    window.clearInterval(state.groupChatPollTimer);
+    state.groupChatPollTimer = null;
+  }
   $("sidebar").classList?.remove("open");
 }
 
 document.querySelectorAll(".nav-item").forEach(button => {
-  button.addEventListener("click", () => showView(button.dataset.view));
+  button.addEventListener("click", () => {
+    const view = button.dataset.view;
+    if (view === "chat") openChatSpace("personal");
+    else if (view === "work") openChatSpace("work");
+    else showView(view);
+  });
 });
 
 async function loadMemories() {
@@ -978,6 +1147,13 @@ async function signOut() {
   state.profile = null;
   state.conversationId = null;
   localStorage.removeItem("familyAssistantConversation");
+  localStorage.removeItem("familyAssistantConversation:personal");
+  localStorage.removeItem("familyAssistantConversation:work");
+  if (state.groupChatPollTimer) {
+    window.clearInterval(state.groupChatPollTimer);
+    state.groupChatPollTimer = null;
+  }
+  state.groupMessageIds.clear();
   showAuth();
 }
 
