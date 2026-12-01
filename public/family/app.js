@@ -1204,7 +1204,7 @@ function showView(view) {
     window.clearInterval(state.groupChatPollTimer);
     state.groupChatPollTimer = null;
   }
-  $("sidebar").classList?.remove("open");
+  closeMobileMenu();
 }
 
 document.querySelectorAll(".nav-item").forEach(button => {
@@ -1359,8 +1359,25 @@ $("create-invite").addEventListener("click", async () => {
   }
 });
 
+function setMobileMenuOpen(open) {
+  const sidebar = $("sidebar");
+  const button = $("mobile-menu");
+  const isOpen = Boolean(open);
+  sidebar.classList.toggle("open", isOpen);
+  button.setAttribute("aria-expanded", String(isOpen));
+  button.setAttribute("aria-label", isOpen ? "Закрыть меню" : "Открыть меню");
+}
+
+function closeMobileMenu() {
+  setMobileMenuOpen(false);
+}
+
 $("mobile-menu").addEventListener("click", () => {
-  $("sidebar").classList.toggle("open");
+  setMobileMenuOpen(!$("sidebar").classList.contains("open"));
+});
+$("sidebar-backdrop").addEventListener("click", closeMobileMenu);
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape") closeMobileMenu();
 });
 
 async function signOut() {
