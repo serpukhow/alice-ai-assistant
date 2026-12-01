@@ -960,6 +960,9 @@ function showView(view) {
   };
   $("view-eyebrow").textContent = labels[view][0];
   $("view-title").textContent = labels[view][1];
+  $("privacy-label-text").textContent =
+    view === "group-chat" ? "Общая переписка семьи" : "Приватный профиль";
+  $("privacy-label").classList.toggle("group-mode", view === "group-chat");
 
   if (view === "memory") loadMemories();
   if (view === "family") refreshFamily();
