@@ -70,13 +70,18 @@
           <div class="avatar" id="profile-avatar">С</div>
           <div class="profile-meta"><strong id="profile-name">Профиль</strong><span id="profile-role">Участник семьи</span></div>
         </div>
-        <nav class="main-nav" aria-label="Основная навигация">
+        <nav class="main-nav" aria-label="Основные разделы чатов">
           <button class="nav-item active" data-view="chat" type="button"><span>◌</span> Общение</button>
+          <button class="nav-item" data-view="work" type="button"><span>▤</span> Работа / Учёба</button>
+          <button class="nav-item" data-view="group-chat" type="button"><span>♧</span> Семейный чат</button>
+        </nav>
+        <div class="secondary-nav-heading">СЕМЬЯ И ПАМЯТЬ</div>
+        <nav class="secondary-nav" aria-label="Семья и память">
           <button class="nav-item" data-view="memory" type="button"><span>✧</span> Моя память</button>
           <button class="nav-item" data-view="family" type="button"><span>⌂</span> Семья</button>
         </nav>
-        <div class="conversation-heading">
-          <span>МОИ ДИАЛОГИ</span>
+        <div id="conversation-heading" class="conversation-heading">
+          <span id="conversation-heading-label">МОИ ДИАЛОГИ</span>
           <button id="new-chat" class="icon-btn" type="button" aria-label="Новый диалог" title="Новый диалог">＋</button>
         </div>
         <div id="conversation-list" class="conversation-list"></div>
@@ -144,6 +149,24 @@
             <div class="composer-bottom">
               <span>Личные разговоры видишь только ты</span>
               <button id="send-button" class="send-btn" type="submit" aria-label="Отправить сообщение">Отправить <span>➤</span></button>
+            </div>
+          </form>
+        </section>
+
+        <section id="group-chat-view" class="content-view group-chat-view hidden">
+          <div class="group-chat-head">
+            <div>
+              <h2>Общий чат семьи</h2>
+              <p id="group-chat-members">Сообщения видны всем участникам семейной группы</p>
+            </div>
+            <span class="group-chat-badge">Общий</span>
+          </div>
+          <div id="group-chat-messages" class="group-chat-messages" aria-live="polite" aria-relevant="additions"></div>
+          <form id="group-chat-form" class="group-chat-composer">
+            <textarea id="group-chat-input" rows="1" maxlength="6000" placeholder="Напиши всей семье..." aria-label="Сообщение для семейного чата"></textarea>
+            <div class="composer-bottom">
+              <span>Сообщения видят все участники семьи</span>
+              <button id="group-chat-send" class="send-btn" type="submit">Отправить <span>➤</span></button>
             </div>
           </form>
         </section>
