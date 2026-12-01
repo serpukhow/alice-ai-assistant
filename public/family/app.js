@@ -262,19 +262,26 @@ async function api(path, options = {}) {
   return data;
 }
 
+function hideBootScreen() {
+  $("boot-view").classList.add("hidden");
+}
+
 function showAuth() {
+  hideBootScreen();
   $("auth-view").classList.remove("hidden");
   $("setup-view").classList.add("hidden");
   $("workspace-view").classList.add("hidden");
 }
 
 function showSetup() {
+  hideBootScreen();
   $("auth-view").classList.add("hidden");
   $("setup-view").classList.remove("hidden");
   $("workspace-view").classList.add("hidden");
 }
 
 function showWorkspace() {
+  hideBootScreen();
   $("auth-view").classList.add("hidden");
   $("setup-view").classList.add("hidden");
   $("workspace-view").classList.remove("hidden");

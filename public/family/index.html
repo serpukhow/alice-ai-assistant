@@ -13,7 +13,16 @@
 </head>
 <body>
   <div class="app-shell">
-    <section id="auth-view" class="auth-view">
+    <section id="boot-view" class="boot-view" role="status" aria-live="polite">
+      <div class="boot-card">
+        <div class="brand-mark crest-mark boot-mark">
+          <img src="/family/mascot.svg" alt="">
+        </div>
+        <p class="boot-message">Открываем семейное пространство</p>
+        <span class="boot-spinner" aria-hidden="true"></span>
+      </div>
+    </section>
+    <section id="auth-view" class="auth-view hidden">
       <div class="auth-card">
         <div class="brand-mark crest-mark">
           <img src="/family/mascot.svg" alt="Маскот семейного помощника">
