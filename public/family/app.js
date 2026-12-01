@@ -414,15 +414,69 @@ async function loadConversationList() {
   const list = $("conversation-list");
   list.replaceChildren();
   (data.conversations || []).forEach(conversation => {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "conversation-item";
-    button.textContent = conversation.title || "Новый разговор";
-    button.dataset.id = conversation.id;
-    if (conversation.id === state.conversationId) button.classList.add("active");
-    button.addEventListener("click", () => openConversation(conversation.id));
-    list.append(button);
+    const row = document.createElement("div");
+    row.className = "conversation-row";
+
+    const openButton = document.createElement("button");
+    openButton.type = "button";
+    openButton.className = "conversation-item";
+    openButton.textContent = conversation.title || "Новый разговор";
+    openButton.dataset.id = conversation.id;
+    if (conversation.id === state.conversationId) openButton.classList.add("active");
+    openButton.addEventListener("click", () => openConversation(conversation.id));
+
+    const deleteButton = document.createElement("button");
+    deleteButton.type = "button";
+    deleteButton.className = "conversation-delete";
+    deleteButton.textContent = "×";
+    deleteButton.title = "Удалить диалог";
+    deleteButton.setAttribute(
+      "aria-label",
+      "Удалить диалог: " + (conversation.title || "Новый разговор")
+    );
+    deleteButton.disabled = state.busy;
+    deleteButton.addEventListener("click", () => {
+      deleteConversation(conversation.id, conversation.title || "Новый разговор");
+    });
+
+    row.append(openButton, deleteButton);
+    list.append(row);
   });
+}
+
+async function deleteConversation(id, title) {
+  if (state.busy) {
+    toast("Сначала дождись завершения ответа помощника.");
+    return;
+  }
+
+  const safeTitle = String(title || "Новый разговор").slice(0, 100);
+  const confirmed = window.confirm(
+    "Удалить диалог «" + safeTitle + "» и все его сообщения? " +
+    "Сохранённые факты в разделе «Моя память» останутся. Это действие нельзя отменить."
+  );
+  if (!confirmed) return;
+
+  const wasCurrent = state.conversationId === id;
+  try {
+    await api("/api/family/chat?conversationId=" + encodeURIComponent(id), {
+      method: "DELETE"
+    });
+
+    if (wasCurrent) {
+      state.conversationId = null;
+      localStorage.removeItem("familyAssistantConversation");
+      $("chat-messages").replaceChildren();
+      renderWelcome();
+      $("chat-agent-label").textContent = "Семейный помощник";
+    }
+
+    await loadConversationList();
+    if (wasCurrent) showView("chat");
+    toast("Диалог удалён");
+  } catch (error) {
+    toast(error.message || "Не удалось удалить диалог.");
+  }
 }
 
 async function openConversation(id) {
