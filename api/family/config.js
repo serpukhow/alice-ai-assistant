@@ -14,7 +14,7 @@ export default async function handler(req, res) {
 
   return res.status(200).json({
     app: "family-assistant",
-    version: "0.1.0-preview",
+    version: "1.0.0",
     authReady: Boolean(supabase.url && supabase.publishableKey),
     passwordLoginReady: Boolean(
       (process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY) &&
