@@ -34,7 +34,7 @@ function safeError(res, error) {
 
 async function loadConversation(token, userId, familyId, conversationId) {
   const params = new URLSearchParams({
-    select: "id,family_id,user_id,title,mode,updated_at",
+    select: "id,family_id,user_id,title,mode,category,updated_at",
     id: "eq." + conversationId,
     user_id: "eq." + userId,
     family_id: "eq." + familyId,
@@ -295,9 +295,10 @@ export default async function handler(req, res) {
       }
 
       const params = new URLSearchParams({
-        select: "id,title,mode,updated_at",
+        select: "id,title,mode,category,updated_at",
         family_id: "eq." + membership.family_id,
         user_id: "eq." + user.id,
+        category: "eq." + (url.searchParams.get("category") === "work" ? "work" : "personal"),
         order: "updated_at.desc",
         limit: "30"
       });
@@ -326,6 +327,10 @@ export default async function handler(req, res) {
     if (requestedConversationId && !conversation) {
       return res.status(404).json({ error: "Диалог не найден или у тебя нет к нему доступа." });
     }
+    if (conversation && body.category &&
+        (body.category === "work" ? "work" : "personal") !== (conversation.category || "personal")) {
+      return res.status(409).json({ error: "Этот диалог находится в другом разделе." });
+    }
 
     if (!conversation) {
       const mode = ["general", "tutor", "planner"].includes(body.mode)
@@ -333,7 +338,7 @@ export default async function handler(req, res) {
         : "auto";
       const title = message.replace(/\s+/g, " ").slice(0, 72);
       const created = await supabaseUserRequest(
-        "family_conversations?select=id,family_id,user_id,title,mode,updated_at",
+        "family_conversations?select=id,family_id,user_id,title,mode,category,updated_at",
         token,
         {
           method: "POST",
@@ -342,7 +347,8 @@ export default async function handler(req, res) {
             family_id: membership.family_id,
             user_id: user.id,
             title,
-            mode
+            mode,
+            category: body.category === "work" ? "work" : "personal"
           })
         }
       );
