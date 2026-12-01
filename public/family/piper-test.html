@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f5f7fb">
+  <title>Тест голоса Piper — Семейный помощник</title>
+  <style>
+    :root{font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#24324a;background:#f5f7fb}
+    *{box-sizing:border-box}
+    body{margin:0;min-height:100vh;padding:24px 16px;display:grid;place-items:center}
+    main{width:min(100%,620px);background:#fff;border:1px solid #e6ebf3;border-radius:22px;padding:clamp(20px,5vw,34px);box-shadow:0 12px 40px rgba(37,57,88,.07)}
+    .eyebrow{margin:0 0 8px;color:#71819a;font-size:11px;font-weight:800;letter-spacing:.11em}
+    h1{font-size:clamp(23px,5vw,30px);margin:0 0 10px}
+    .intro,.note{color:#66758d;font-size:14px;line-height:1.6}
+    label{display:block;font-size:13px;font-weight:700;margin:22px 0 8px}
+    textarea{width:100%;min-height:120px;resize:vertical;border:1px solid #dce4ef;border-radius:13px;padding:13px;font:inherit;font-size:15px;line-height:1.5;color:inherit;outline:none}
+    textarea:focus{border-color:#7298dd;box-shadow:0 0 0 3px rgba(68,119,210,.1)}
+    .actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+    button{border:0;border-radius:12px;padding:12px 16px;font:inherit;font-size:14px;font-weight:750;cursor:pointer}
+    button:disabled{opacity:.55;cursor:wait}
+    #speak{background:#315fae;color:#fff;flex:1}
+    #remove{background:#f1f4f8;color:#596b84}
+    #back{display:inline-block;margin-top:20px;color:#315fae;text-decoration:none;font-size:13px;font-weight:700}
+    .status{margin-top:18px;border-radius:12px;background:#f5f7fb;padding:13px;font-size:13px;line-height:1.5;color:#53647d;min-height:48px}
+    .progress{height:7px;background:#e8edf5;border-radius:99px;overflow:hidden;margin-top:10px}
+    .progress span{display:block;height:100%;width:0;background:#4778c7;transition:width .15s}
+    audio{display:block;width:100%;margin-top:16px}
+    .note{font-size:12px;margin:18px 0 0}
+    @media(max-width:480px){body{padding:12px}main{border-radius:17px}.actions{flex-direction:column}#speak{flex:auto}}
+  </style>
+</head>
+<body>
+<main>
+  <p class="eyebrow">СЕМЕЙНЫЙ ПОМОЩНИК · ЭКСПЕРИМЕНТ</p>
+  <h1>Проверка русского голоса Piper</h1>
+  <p class="intro">Голос Руслан (medium) синтезирует речь прямо в браузере. При первом запуске потребуется загрузить модель примерно 63 МБ. После этого она сохраняется в хранилище браузера.</p>
+  <label for="text">Текст для озвучивания</label>
+  <textarea id="text" maxlength="1200">Привет! Это тест нейросетевого голоса. Я могу читать ответы семейного помощника прямо на твоём устройстве.</textarea>
+  <div class="actions">
+    <button id="speak" type="button">Загрузить голос и озвучить</button>
+    <button id="remove" type="button" disabled>Удалить модель</button>
+  </div>
+  <div class="status" id="status" role="status" aria-live="polite">Проверяем поддержку браузера и сохранённую модель…<div class="progress"><span id="bar"></span></div></div>
+  <audio id="audio" controls hidden></audio>
+  <p class="note">Обработка текста выполняется на устройстве. Текст не отправляется в Piper или на сервер. Для первой загрузки браузер обращается к CDN библиотеки и к Hugging Face за файлами модели. Удаление модели освободит занятое ею место.</p>
+  <a id="back" href="/family/">← Вернуться в семейный помощник</a>
+</main>
+<script type="module">
+const $ = id => document.getElementById(id);
+const VOICE = "ru_RU-ruslan-medium";
+const LIBRARY_URL = "https://cdn.jsdelivr.net/npm/@diffusionstudio/vits-web@1.0.3/+esm";
+let library = null;
+let busy = false;
+
+function status(message, progress = null) {
+  $("status").firstChild.textContent = message;
+  $("bar").style.width = progress === null ? "0%" : Math.max(0, Math.min(100, progress)) + "%";
+}
+function setBusy(value) {
+  busy = value;
+  $("speak").disabled = value;
+  $("remove").disabled = value || !library;
+}
+async function loadLibrary() {
+  if (!library) {
+    status("Подключаем бесплатный движок Piper…");
+    library = await import(LIBRARY_URL);
+  }
+  return library;
+}
+async function refreshStored() {
+  try {
+    const api = await loadLibrary();
+    const voices = await api.stored();
+    const ready = voices.includes(VOICE);
+    $("remove").disabled = !ready || busy;
+    if (ready) status("Модель Руслан уже сохранена в браузере. Можно сразу проверить озвучку.");
+    else status("Модель ещё не загружена. Нажми «Загрузить голос и озвучить».");
+  } catch (error) {
+    $("remove").disabled = true;
+    status("Пока не удалось проверить локальное хранилище. При запуске проверим совместимость браузера.");
+  }
+}
+$("speak").addEventListener("click", async () => {
+  const text = $("text").value.trim();
+  if (!text || busy) return;
+  setBusy(true);
+  $("audio").hidden = true;
+  try {
+    const api = await loadLibrary();
+    status("Готовим модель. При первом запуске загрузка может занять несколько минут…");
+    const started = performance.now();
+    const wav = await api.predict({ text, voiceId: VOICE }, event => {
+      if (event.total > 0) {
+        const pct = event.loaded / event.total * 100;
+        const mb = (event.loaded / 1024 / 1024).toFixed(1);
+        const total = (event.total / 1024 / 1024).toFixed(1);
+        status("Загружаем голос: " + mb + " из " + total + " МБ", pct);
+      } else {
+        status("Загружаем модель голоса…");
+      }
+    });
+    const elapsed = ((performance.now() - started) / 1000).toFixed(1);
+    const url = URL.createObjectURL(wav);
+    $("audio").src = url;
+    $("audio").hidden = false;
+    status("Готово за " + elapsed + " с. Нажми Play, чтобы прослушать голос.", 100);
+    try { await $("audio").play(); } catch { /* iOS may require a separate tap on Play. */ }
+    const voices = await api.stored().catch(() => []);
+    $("remove").disabled = !voices.includes(VOICE);
+  } catch (error) {
+    console.error("Piper test failed:", error);
+    status("Не удалось запустить Piper: " + (error?.message || "ошибка загрузки или несовместимость браузера") + ". Попробуй обновить страницу или открыть её в Safari.");
+  } finally {
+    setBusy(false);
+    const voices = await library?.stored?.().catch(() => []) || [];
+    $("remove").disabled = !voices.includes(VOICE);
+  }
+});
+$("remove").addEventListener("click", async () => {
+  if (busy) return;
+  setBusy(true);
+  try {
+    const api = await loadLibrary();
+    await api.remove(VOICE);
+    $("audio").pause();
+    $("audio").removeAttribute("src");
+    $("audio").hidden = true;
+    status("Модель удалена из хранилища браузера.");
+    $("remove").disabled = true;
+  } catch (error) {
+    status("Не удалось удалить модель: " + (error?.message || "ошибка хранилища"));
+  } finally {
+    setBusy(false);
+  }
+});
+if (!("storage" in navigator) || !navigator.storage.getDirectory) {
+  status("В этом браузере нет поддержки локального хранилища OPFS, необходимого для сохранения модели. Проверим, удастся ли выполнить синтез без сохранения.");
+} else {
+  void refreshStored();
+}
+</script>
+</body>
+</html>
