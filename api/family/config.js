@@ -23,6 +23,8 @@ export default async function handler(req, res) {
     supabaseUrl: supabase.url,
     supabasePublishableKey: supabase.publishableKey,
     pushReady: Boolean(process.env.VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY),
+    liveVoiceReady: process.env.FAMILY_GEMINI_LIVE_ENABLED === "true" && Boolean(process.env.GEMINI_API_KEY),
+    liveVoiceModel: "gemini-3.8-live",
     webPushPublicKey: process.env.VAPID_PUBLIC_KEY || "",
     provider: {
       primary: provider.primary,

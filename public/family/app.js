@@ -539,6 +539,7 @@ async function openChatSpace(category, restoreSaved = true) {
     toast("Сначала дождись завершения ответа помощника.");
     return;
   }
+  if (liveVoice.active) await stopLiveVoice({ persist: true, quiet: true });
   state.chatCategory = category === "work" ? "work" : "personal";
   $("conversation-heading-label").textContent =
     state.chatCategory === "work" ? "РАБОЧИЕ И УЧЕБНЫЕ ДИАЛОГИ" : "МОИ ДИАЛОГИ";
@@ -566,6 +567,7 @@ async function openChatSpace(category, restoreSaved = true) {
 }
 
 function newChat() {
+  if (liveVoice.active) void stopLiveVoice({ persist: true, quiet: true });
   state.conversationId = null;
   storeConversationId(null);
   $("chat-messages").replaceChildren();
@@ -995,6 +997,430 @@ let voiceRecorder = null;
 let voiceStream = null;
 let voiceChunks = [];
 
+const liveVoice = {
+  active: false,
+  socket: null,
+  token: "",
+  tokenExpiresAt: 0,
+  resumeHandle: "",
+  reconnectAttempts: 0,
+  stream: null,
+  audioContext: null,
+  inputSource: null,
+  processor: null,
+  silentGain: null,
+  playbackAt: 0,
+  outputSources: [],
+  currentUserText: "",
+  currentAssistantText: "",
+  saving: false
+};
+
+function appendTranscript(current, addition) {
+  const part = String(addition || "").trim();
+  if (!part) return current;
+  return current ? current + " " + part : part;
+}
+
+function clearLivePlayback() {
+  liveVoice.outputSources.forEach(source => {
+    try { source.stop(); } catch { /* Audio may already have ended. */ }
+  });
+  liveVoice.outputSources = [];
+  if (liveVoice.audioContext) {
+    liveVoice.playbackAt = liveVoice.audioContext.currentTime;
+  }
+  $("voice-orb").classList.remove("speaking");
+}
+
+function playLiveAudio(base64Audio) {
+  const context = liveVoice.audioContext;
+  if (!context || !base64Audio) return;
+  try {
+    const binary = atob(base64Audio);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    const view = new DataView(bytes.buffer);
+    const sampleCount = Math.floor(bytes.length / 2);
+    if (!sampleCount) return;
+
+    const buffer = context.createBuffer(1, sampleCount, 24000);
+    const channel = buffer.getChannelData(0);
+    for (let i = 0; i < sampleCount; i++) {
+      channel[i] = view.getInt16(i * 2, true) / 32768;
+    }
+
+    const source = context.createBufferSource();
+    source.buffer = buffer;
+    source.connect(context.destination);
+    const startAt = Math.max(context.currentTime + 0.025, liveVoice.playbackAt || 0);
+    liveVoice.playbackAt = startAt + buffer.duration;
+    liveVoice.outputSources.push(source);
+    source.onended = () => {
+      liveVoice.outputSources = liveVoice.outputSources.filter(item => item !== source);
+      if (!liveVoice.outputSources.length) $("voice-orb").classList.remove("speaking");
+    };
+    $("voice-orb").classList.add("speaking");
+    source.start(startAt);
+  } catch (error) {
+    console.warn("Live audio playback failed:", error?.name || "Error");
+  }
+}
+
+function pcm16Base64(input, inputRate) {
+  const ratio = inputRate / 16000;
+  const outputLength = Math.floor(input.length / ratio);
+  if (!outputLength) return "";
+  const bytes = new Uint8Array(outputLength * 2);
+  const view = new DataView(bytes.buffer);
+
+  for (let i = 0; i < outputLength; i++) {
+    const position = i * ratio;
+    const left = Math.floor(position);
+    const right = Math.min(left + 1, input.length - 1);
+    const fraction = position - left;
+    let sample = input[left] * (1 - fraction) + input[right] * fraction;
+    sample = Math.max(-1, Math.min(1, sample));
+    view.setInt16(i * 2, sample < 0 ? sample * 32768 : sample * 32767, true);
+  }
+
+  let binary = "";
+  for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+  return btoa(binary);
+}
+
+async function persistLiveTurn() {
+  if (liveVoice.saving) return;
+  const userText = liveVoice.currentUserText.trim();
+  const assistantText = liveVoice.currentAssistantText.trim();
+  if (!userText || !assistantText) return;
+
+  liveVoice.currentUserText = "";
+  liveVoice.currentAssistantText = "";
+  liveVoice.saving = true;
+
+  try {
+    await api("/api/family/live-turn", {
+      method: "POST",
+      body: JSON.stringify({
+        conversationId: state.conversationId,
+        userText,
+        assistantText
+      })
+    });
+    addMessage("user", userText);
+    addMessage("assistant", assistantText, $("chat-agent-label").textContent || "Помощник");
+    await loadConversationList();
+  } catch (error) {
+    addMessage("user", userText);
+    addMessage("assistant", assistantText, $("chat-agent-label").textContent || "Помощник");
+    toast("Реплики показаны, но не удалось сохранить их в истории: " + (error.message || "ошибка"));
+  } finally {
+    liveVoice.saving = false;
+  }
+}
+
+function handleLiveMessage(message) {
+  if (message.sessionResumptionUpdate?.resumable && message.sessionResumptionUpdate?.newHandle) {
+    liveVoice.resumeHandle = message.sessionResumptionUpdate.newHandle;
+  }
+  if (message.goAway && liveVoice.socket?.readyState === WebSocket.OPEN) {
+    // The session resume handle is used when Google closes this connection.
+    window.setTimeout(() => {
+      if (liveVoice.active && liveVoice.socket?.readyState === WebSocket.OPEN) {
+        liveVoice.socket.close(1000, "Session resumption");
+      }
+    }, 100);
+  }
+
+  const content = message.serverContent;
+  if (!content) return;
+
+  if (content.inputTranscription?.text) {
+    liveVoice.currentUserText = appendTranscript(
+      liveVoice.currentUserText,
+      content.inputTranscription.text
+    );
+    $("voice-status-text").textContent = liveVoice.currentUserText.slice(-420);
+  }
+  if (content.outputTranscription?.text) {
+    liveVoice.currentAssistantText = appendTranscript(
+      liveVoice.currentAssistantText,
+      content.outputTranscription.text
+    );
+  }
+  if (content.interrupted) clearLivePlayback();
+
+  for (const part of content.modelTurn?.parts || []) {
+    if (part.inlineData?.data && String(part.inlineData.mimeType || "").startsWith("audio/")) {
+      playLiveAudio(part.inlineData.data);
+    }
+  }
+
+  if (content.turnComplete) {
+    void persistLiveTurn();
+    $("voice-status-title").textContent = "Слушаю";
+    $("voice-status-text").textContent = "Можешь продолжать. Перебивать помощника можно в любой момент.";
+  }
+}
+
+function connectLiveSocket(resume = false) {
+  return new Promise((resolve, reject) => {
+    const url = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained?access_token=" +
+      encodeURIComponent(liveVoice.token);
+    const socket = new WebSocket(url);
+    liveVoice.socket = socket;
+    let setupComplete = false;
+    let settled = false;
+
+    const setupConfig = {
+      responseModalities: ["AUDIO"],
+      systemInstruction: {
+        parts: [{
+          text: liveVoice.systemInstruction
+        }]
+      },
+      inputAudioTranscription: { languageCodes: ["ru-RU"] },
+      outputAudioTranscription: {},
+      sessionResumption: resume && liveVoice.resumeHandle
+        ? { handle: liveVoice.resumeHandle }
+        : {},
+      contextWindowCompression: { slidingWindow: {} },
+      speechConfig: {
+        voiceConfig: {
+          prebuiltVoiceConfig: { voiceName: "Aoede" }
+        }
+      }
+    };
+
+    socket.onopen = () => {
+      socket.send(JSON.stringify({
+        setup: {
+          model: "models/gemini-3.8-live",
+          ...setupConfig
+        }
+      }));
+    };
+
+    socket.onmessage = event => {
+      let message;
+      try {
+        message = JSON.parse(typeof event.data === "string" ? event.data : "");
+      } catch {
+        return;
+      }
+      if (message.setupComplete && !setupComplete) {
+        setupComplete = true;
+        liveVoice.reconnectAttempts = 0;
+        if (!settled) {
+          settled = true;
+          resolve();
+        }
+      }
+      if (message.error) {
+        const description = message.error.message || "Gemini Live API вернул ошибку.";
+        if (!setupComplete && !settled) {
+          settled = true;
+          reject(new Error(description));
+        } else {
+          $("voice-status-title").textContent = "Проблема соединения";
+          $("voice-status-text").textContent = description;
+        }
+      }
+      handleLiveMessage(message);
+    };
+
+    socket.onerror = () => {
+      if (!setupComplete && !settled) {
+        settled = true;
+        reject(new Error("Не удалось подключиться к голосовому сервису."));
+      }
+    };
+
+    socket.onclose = () => {
+      if (liveVoice.socket === socket) liveVoice.socket = null;
+      if (!liveVoice.active) return;
+      if (!setupComplete && !settled) {
+        settled = true;
+        reject(new Error("Голосовое соединение закрылось до начала разговора."));
+        return;
+      }
+
+      if (
+        liveVoice.resumeHandle &&
+        liveVoice.tokenExpiresAt > Date.now() + 10000 &&
+        liveVoice.reconnectAttempts < 3
+      ) {
+        liveVoice.reconnectAttempts += 1;
+        $("voice-status-title").textContent = "Восстанавливаю связь…";
+        window.setTimeout(() => {
+          if (liveVoice.active) {
+            connectLiveSocket(true).catch(error => {
+              $("voice-status-title").textContent = "Соединение прервано";
+              $("voice-status-text").textContent = error.message || "Нажми на микрофон, чтобы начать заново.";
+              void stopLiveVoice({ persist: true });
+            });
+          }
+        }, 700);
+      } else {
+        $("voice-status-title").textContent = "Соединение завершено";
+        $("voice-status-text").textContent = "Сеанс закончился. Нажми на микрофон, чтобы начать новый разговор.";
+        void stopLiveVoice({ persist: true });
+      }
+    };
+  });
+}
+
+async function startLiveAudioCapture() {
+  if (!navigator.mediaDevices?.getUserMedia || !window.AudioContext) {
+    throw new Error("Этот браузер не поддерживает потоковый звук. Попробуй обновить браузер.");
+  }
+
+  liveVoice.stream = await navigator.mediaDevices.getUserMedia({
+    audio: {
+      channelCount: 1,
+      echoCancellation: true,
+      noiseSuppression: true,
+      autoGainControl: true
+    }
+  });
+
+  liveVoice.audioContext = new AudioContext();
+  await liveVoice.audioContext.resume();
+
+  liveVoice.inputSource = liveVoice.audioContext.createMediaStreamSource(liveVoice.stream);
+  liveVoice.processor = liveVoice.audioContext.createScriptProcessor(4096, 1, 1);
+  liveVoice.silentGain = liveVoice.audioContext.createGain();
+  liveVoice.silentGain.gain.value = 0;
+
+  liveVoice.processor.onaudioprocess = event => {
+    const socket = liveVoice.socket;
+    if (!liveVoice.active || !socket || socket.readyState !== WebSocket.OPEN) return;
+    const data = pcm16Base64(event.inputBuffer.getChannelData(0), liveVoice.audioContext.sampleRate);
+    if (!data) return;
+    socket.send(JSON.stringify({
+      realtimeInput: {
+        audio: { data, mimeType: "audio/pcm;rate=16000" }
+      }
+    }));
+  };
+
+  liveVoice.inputSource.connect(liveVoice.processor);
+  liveVoice.processor.connect(liveVoice.silentGain);
+  liveVoice.silentGain.connect(liveVoice.audioContext.destination);
+}
+
+async function startLiveVoice() {
+  if (liveVoice.active || state.busy) return;
+  const consent = window.confirm(
+    "Голосовой диалог передаёт аудио в Google Gemini для обработки. " +
+    "На бесплатном уровне Google может использовать отправленные данные для улучшения продуктов; " +
+    "на платном уровне данные не используются таким образом. Продолжить?"
+  );
+  if (!consent) return;
+
+  liveVoice.active = true;
+  liveVoice.currentUserText = "";
+  liveVoice.currentAssistantText = "";
+  liveVoice.resumeHandle = "";
+  liveVoice.reconnectAttempts = 0;
+  $("voice-mic-button").disabled = true;
+  $("voice-status-title").textContent = "Подключаю голосовой диалог…";
+  $("voice-status-text").textContent = "Запрашиваю защищённое соединение.";
+
+  try {
+    await startLiveAudioCapture();
+    const data = await api("/api/family/live-token", {
+      method: "POST",
+      body: JSON.stringify({
+        conversationId: state.conversationId,
+        category: state.chatCategory,
+        mode: $("agent-mode").value
+      })
+    });
+    if (!data.token || !data.conversationId || !data.systemInstruction) {
+      throw new Error("Сервис не подготовил голосовую сессию.");
+    }
+
+    liveVoice.token = data.token;
+    liveVoice.tokenExpiresAt = Date.parse(data.expiresAt || "") || (Date.now() + 25 * 60 * 1000);
+    liveVoice.systemInstruction = data.systemInstruction;
+    state.conversationId = data.conversationId;
+    storeConversationId(state.conversationId, state.chatCategory);
+    await loadConversationList();
+
+    await connectLiveSocket(false);
+    $("voice-orb").classList.add("listening");
+    $("voice-mic-button").classList.add("live-active");
+    $("voice-mic-button").textContent = "■";
+    $("voice-mic-button").setAttribute("aria-label", "Завершить голосовой диалог");
+    $("voice-stop-button").disabled = false;
+    $("voice-stop-button").textContent = "Завершить разговор";
+    $("voice-status-title").textContent = "Слушаю";
+    $("voice-status-text").textContent = "Говори свободно. Можно перебивать помощника.";
+  } catch (error) {
+    $("voice-status-title").textContent = "Не удалось подключиться";
+    $("voice-status-text").textContent = error.message || "Попробуй ещё раз.";
+    await stopLiveVoice({ persist: false, quiet: true });
+  } finally {
+    $("voice-mic-button").disabled = false;
+  }
+}
+
+async function stopLiveVoice(options = {}) {
+  const shouldPersist = options.persist !== false;
+  liveVoice.active = false;
+  if (shouldPersist) await persistLiveTurn();
+
+  const socket = liveVoice.socket;
+  liveVoice.socket = null;
+  if (socket && socket.readyState < WebSocket.CLOSING) {
+    try { socket.close(1000, "User ended voice session"); } catch { /* Already closed. */ }
+  }
+
+  clearLivePlayback();
+  if (liveVoice.processor) {
+    liveVoice.processor.onaudioprocess = null;
+    try { liveVoice.processor.disconnect(); } catch {}
+  }
+  if (liveVoice.inputSource) {
+    try { liveVoice.inputSource.disconnect(); } catch {}
+  }
+  if (liveVoice.silentGain) {
+    try { liveVoice.silentGain.disconnect(); } catch {}
+  }
+  if (liveVoice.stream) {
+    liveVoice.stream.getTracks().forEach(track => track.stop());
+  }
+  if (liveVoice.audioContext) {
+    try { await liveVoice.audioContext.close(); } catch {}
+  }
+
+  liveVoice.stream = null;
+  liveVoice.audioContext = null;
+  liveVoice.inputSource = null;
+  liveVoice.processor = null;
+  liveVoice.silentGain = null;
+  liveVoice.token = "";
+  liveVoice.tokenExpiresAt = 0;
+  liveVoice.resumeHandle = "";
+  liveVoice.reconnectAttempts = 0;
+  $("voice-orb").classList.remove("listening", "speaking");
+  $("voice-mic-button").classList.remove("live-active");
+  $("voice-mic-button").textContent = "🎙";
+  $("voice-mic-button").setAttribute("aria-label", "Начать голосовой диалог");
+  $("voice-stop-button").disabled = true;
+  $("voice-stop-button").textContent = "Остановить";
+  if (!options.quiet) {
+    $("voice-status-title").textContent = "Голосовой диалог завершён";
+    $("voice-status-text").textContent = "История разговора сохранена. Можно продолжить текстом или начать новый голосовой разговор.";
+  }
+}
+
+window.addEventListener("pagehide", () => {
+  if (liveVoice.active) void stopLiveVoice({ persist: false, quiet: true });
+});
+
 function setConversationMode(mode) {
   state.conversationMode = mode;
   const voice = mode === "voice";
@@ -1018,7 +1444,12 @@ function setConversationMode(mode) {
     if ("speechSynthesis" in window) window.speechSynthesis.cancel();
   } else {
     $("voice-status-title").textContent = "Голосовой режим";
-    $("voice-status-text").textContent = "Нажми на микрофон и задай вопрос голосом.";
+    $("voice-status-text").textContent = state.config?.liveVoiceReady
+      ? "Нажми на микрофон и говори свободно — можно перебивать помощника."
+      : "Непрерывный диалог пока выключен. Сейчас доступна отправка отдельной голосовой записи.";
+    $("voice-support-note").textContent = state.config?.liveVoiceReady
+      ? "Аудио передаётся Google Gemini. Перед началом появится предупреждение о приватности."
+      : "Пока Live-режим не включён, можно отправить короткую запись и получить озвученный ответ.";
   }
 }
 
@@ -1113,9 +1544,17 @@ async function startRecordedVoice() {
 
 $("text-mode-button").addEventListener("click", () => setConversationMode("text"));
 $("voice-mode-button").addEventListener("click", () => setConversationMode("voice"));
-$("voice-stop-button").addEventListener("click", stopVoiceRecognition);
+$("voice-stop-button").addEventListener("click", () => {
+  if (liveVoice.active) void stopLiveVoice();
+  else stopVoiceRecognition();
+});
 
 $("voice-mic-button").addEventListener("click", async () => {
+  if (state.config?.liveVoiceReady) {
+    if (liveVoice.active) await stopLiveVoice();
+    else await startLiveVoice();
+    return;
+  }
   if (state.busy || voiceRecorder?.state === "recording") return;
   prepareSpeechOutput();
   $("voice-status-title").textContent = "Запрашиваю микрофон…";
@@ -1149,6 +1588,7 @@ $("new-chat").addEventListener("click", newChat);
 function showView(view) {
   const isPersonalChat = view === "chat" || view === "work";
   if (!isPersonalChat && state.conversationMode === "voice") {
+    if (liveVoice.active) void stopLiveVoice({ persist: true, quiet: true });
     if (voiceRecognition) {
       voiceRecognition.onend = null;
       try { voiceRecognition.stop(); } catch { /* already stopped */ }
@@ -1380,6 +1820,7 @@ document.addEventListener("keydown", event => {
 });
 
 async function signOut() {
+  if (liveVoice.active) await stopLiveVoice({ persist: true, quiet: true });
   try {
     if (state.session?.access_token && state.config?.authReady) {
       await fetch(state.config.supabaseUrl + "/auth/v1/logout", {
