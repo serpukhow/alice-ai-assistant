@@ -205,9 +205,22 @@ async function refreshSession() {
     error.sessionInvalid = true;
     throw error;
   }
-  const data = await supabaseAuth("token?grant_type=refresh_token", {
-    refresh_token: state.session.refresh_token
+
+  const response = await fetch("/api/family/auth/refresh", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ refresh_token: state.session.refresh_token }),
+    cache: "no-store"
   });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const error = new Error(data.error || "Не удалось обновить сохранённый вход.");
+    error.statusCode = response.status;
+    error.authCode = data.code || "";
+    error.sessionInvalid = data.sessionInvalid === true;
+    throw error;
+  }
+
   const next = sessionFromAuth(data);
   if (!next) throw new Error("Не удалось обновить сессию.");
   await saveSession(next);
@@ -217,7 +230,16 @@ async function refreshSession() {
 async function getValidSession() {
   if (!state.session) throw new Error("Сначала войди в аккаунт.");
   if (Number(state.session.expires_at || 0) <= Math.floor(Date.now() / 1000) + 60) {
-    await refreshSession();
+    try {
+      await refreshSession();
+    } catch (error) {
+      if (error.sessionInvalid || isInvalidRefreshToken(error)) {
+        // Keep the persisted session as a recovery record until a new login succeeds.
+        state.session = null;
+        showAuth();
+      }
+      throw error;
+    }
   }
   return state.session;
 }
@@ -244,17 +266,19 @@ async function api(path, options = {}) {
       data = await response.json().catch(() => ({}));
     } catch (error) {
       if (error.sessionInvalid || isInvalidRefreshToken(error)) {
-        await saveSession(null);
+        // Do not erase the stored session before the user completes a fresh login.
+        state.session = null;
         showAuth();
-        throw new Error("Сессия истекла. Войди снова.");
+        throw new Error("Сохранённая сессия больше не действует. Войди по номеру и паролю.");
       }
       // A temporary network or Supabase outage must never erase a valid saved session.
       throw new Error("Не удалось восстановить сохранённый вход. Проверь подключение и попробуй ещё раз.");
     }
     if (response.status === 401) {
-      await saveSession(null);
+      // Preserve the saved value until a successful manual login replaces it.
+      state.session = null;
       showAuth();
-      throw new Error("Сессия истекла. Войди снова.");
+      throw new Error("Сохранённая сессия больше не действует. Войди по номеру и паролю.");
     }
   }
 
@@ -1860,6 +1884,7 @@ async function showBootError(message) {
   const retryButton = $("boot-retry");
   retryButton.disabled = false;
   retryButton.classList.remove("hidden");
+  $("boot-login").classList.remove("hidden");
 }
 
 async function start() {
@@ -1928,6 +1953,13 @@ $("boot-retry").addEventListener("click", async () => {
   $("boot-spinner").classList.remove("hidden");
   await start();
   button.disabled = false;
+});
+
+$("boot-login").addEventListener("click", () => {
+  // Keep the stored session untouched. A successful new login will replace it.
+  state.session = null;
+  showAuth();
+  setMessage("auth-message", "Сохранённый вход пока не удалён. Введи номер и пароль, чтобы восстановить доступ.", "info");
 });
 
 if ("serviceWorker" in navigator) {

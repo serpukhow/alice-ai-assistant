@@ -136,7 +136,13 @@ export default async function handler(req, res) {
 
     return res.status(400).json({ error: "Неизвестное действие." });
   } catch (error) {
-    console.error("Family profile error:", error?.name || "Error");
+    // Diagnostic metadata only: never log bearer tokens, phone numbers, or family content.
+    console.error("Family profile error:", {
+      name: String(error?.name || "Error").slice(0, 40),
+      status: Number(error?.statusCode) || 500,
+      code: String(error?.code || "").slice(0, 40),
+      message: String(error?.message || "Unknown error").slice(0, 180)
+    });
     return fail(res, error);
   }
 }
