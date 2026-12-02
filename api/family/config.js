@@ -1,9 +1,30 @@
 import { getSupabasePublicConfig } from "../../lib/family/supabase.js";
 import { getProviderStatus } from "../../lib/family/providers.js";
 import { listAgents } from "../../lib/family/agents.js";
+import { getSileroAssetManifest } from "../../scripts/silero-assets.js";
+import { importSileroAsset } from "../../scripts/silero-import.js";
 
 export default async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
+
+  let resource = "";
+  try {
+    resource = new URL(req.url || "/", "http://localhost").searchParams.get("resource") || "";
+  } catch {
+    // Invalid URL falls through to the regular method guard.
+  }
+
+  if (req.method === "GET" && resource === "silero-assets") {
+    return getSileroAssetManifest(req, res);
+  }
+
+  if (req.method === "POST") {
+    const body = req.body && typeof req.body === "object" ? req.body : {};
+    if (body.action === "silero-import-asset") {
+      return importSileroAsset(req, res);
+    }
+    return res.status(405).json({ error: "Method not allowed" });
+  }
 
   if (req.method !== "GET") {
     return res.status(405).json({ error: "Method not allowed" });

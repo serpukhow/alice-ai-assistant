@@ -4,6 +4,9 @@
     "api/alice.js": {
       "maxDuration": 5
     },
+    "api/family/config.js": {
+      "maxDuration": 60
+    },
     "api/family/*.js": {
       "maxDuration": 30
     }

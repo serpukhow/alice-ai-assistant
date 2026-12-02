@@ -1,6 +1,6 @@
 (() => {
 "use strict";
-const MANIFEST="/api/family/silero-assets",VOICES="/family/silero/voices.json",CACHE="familyAssistantSileroAssetsV1";
+const MANIFEST="/api/family/config?resource=silero-assets",VOICES="/family/silero/voices.json",CACHE="familyAssistantSileroAssetsV1";
 let manifestPromise=null,enginePromise=null,voicesPromise=null;
 function cached(){try{const x=JSON.parse(localStorage.getItem(CACHE)||"null");if(x?.assets&&Date.now()-Number(x.savedAt||0)<2592000000)return x.assets;}catch{}return null;}
 async function getManifest(){const c=cached();if(c)return c;if(!manifestPromise)manifestPromise=(async()=>{const r=await fetch(MANIFEST,{cache:"no-store"});if(!r.ok)throw Error("Не удалось получить список файлов Silero.");const d=await r.json();if(!d.ready||!d.assets)throw Error("Файлы Silero ещё не загружены.");try{localStorage.setItem(CACHE,JSON.stringify({assets:d.assets,savedAt:Date.now()}));}catch{}return d.assets;})().catch(e=>{manifestPromise=null;throw e;});return manifestPromise;}
