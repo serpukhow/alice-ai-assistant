@@ -1000,7 +1000,7 @@ function labelForAgent(mode) {
 }
 
 let sileroAudioContext=null;
-let "Роман"="Роман";
+
 function prepareSpeechOutput(){try{const Audio=window.AudioContext||window.webkitAudioContext;if(Audio&&(!sileroAudioContext||sileroAudioContext.state==="closed"))sileroAudioContext=new Audio();if(sileroAudioContext?.state==="suspended")void sileroAudioContext.resume().catch(()=>{});}catch(error){console.warn("Audio initialization failed:",error?.message||"unknown error");}}
 async function requestVoiceAudio(text,voice,preview=false){let session=await getValidSession();const send=current=>fetch("/api/family/config",{method:"POST",cache:"no-store",headers:{"Content-Type":"application/json",Authorization:"Bearer "+current.access_token},body:JSON.stringify({action:"silero-preview",text,voice,preview})});let response=await send(session);if(response.status===401){session=await refreshSession(session.refresh_token);response=await send(session);}if(!response.ok){let data={};try{data=await response.json();}catch{}throw new Error(data.error||"Не удалось подготовить голос.");}return response.blob();}
 async function playVoiceBlob(blob){const Audio=window.AudioContext||window.webkitAudioContext;if(!Audio)throw new Error("Браузер не поддерживает воспроизведение звука.");if(!sileroAudioContext||sileroAudioContext.state==="closed")sileroAudioContext=new Audio();if(sileroAudioContext.state==="suspended")await sileroAudioContext.resume();const buffer=await sileroAudioContext.decodeAudioData((await blob.arrayBuffer()).slice(0));const source=sileroAudioContext.createBufferSource();source.buffer=buffer;source.connect(sileroAudioContext.destination);await new Promise((resolve,reject)=>{source.onended=resolve;try{source.start(0);}catch(error){reject(error);}});}
