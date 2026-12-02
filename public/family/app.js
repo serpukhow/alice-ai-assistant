@@ -399,11 +399,9 @@ function renderProfile() {
   $("profile-role").textContent = member?.role === "owner" ? "Владелец семьи" : "Участник семьи";
   $("family-title").textContent = state.profile?.family?.name || "Наша семья";
   const memberCount = state.profile?.members?.length || 0;
-  $("member-count").textContent = memberCount + " из 4 участников";
-  const canInvite = member?.role === "owner" && memberCount < 4;
+  $("member-count").textContent = "Участников: " + memberCount;
+  const canInvite = member?.role === "owner";
   $("invite-panel").classList.toggle("hidden", !canInvite);
-  const limitNote = $("family-limit-note");
-  if (limitNote) limitNote.classList.toggle("hidden", memberCount < 4);
 
   const list = $("member-list");
   list.replaceChildren();
@@ -482,6 +480,46 @@ function normalizePhone(value) {
   }
   return "+" + digits;
 }
+
+$("invite-register-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const button = $("invite-register-submit");
+  button.disabled = true;
+  setMessage("invite-register-message", "Создаём аккаунт и подключаем к семье…", "info");
+
+  try {
+    const phone = normalizePhone($("invite-register-phone").value);
+    const password = $("invite-register-password").value;
+    const code = $("invite-register-code").value.trim().toUpperCase();
+    const displayName = $("invite-register-display-name").value.trim();
+
+    const response = await fetch("/api/family/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "register", phone, password, code, displayName }),
+      cache: "no-store"
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || "Не удалось создать аккаунт.");
+
+    const session = sessionFromAuth(data);
+    if (!session) throw new Error("Сервис не вернул сессию. Попробуй войти.");
+
+    const persistentSession = await saveSession(session);
+    $("invite-register-password").value = "";
+    await afterLogin();
+    if (data.familyJoined !== true && data.registrationNotice) {
+      setMessage("setup-message", data.registrationNotice, "info");
+    }
+    if (!persistentSession) {
+      toast("Аккаунт создан, но браузер не сохранил вход для следующего запуска.");
+    }
+  } catch (error) {
+    setMessage("invite-register-message", error.message || "Не удалось создать аккаунт.", "error");
+  } finally {
+    button.disabled = false;
+  }
+});
 
 $("auth-form").addEventListener("submit", async event => {
   event.preventDefault();
