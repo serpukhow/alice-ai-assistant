@@ -275,28 +275,18 @@ async function registerInviteAccount(req, res, url, publishableKey) {
 
 export default async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
-
-  if (req.method !== "POST") {
-    return res.status(405).json({ error: "Method not allowed" });
-  }
+  if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
 
   try {
-    const url = String(process.env.SUPABASE_URL || "").replace(/\/+$/, "");
-    const publishableKey =
-      process.env.SUPABASE_PUBLISHABLE_KEY ||
-      process.env.SUPABASE_ANON_KEY ||
-      "";
-    if (req.body?.action === "register") {
-      return await registerInviteAccount(req, res, url, publishableKey);
-    }
-    const sharedPassword = String(process.env.FAMILY_SHARED_PASSWORD || "");
-
+    const url = String(process.env.SUPABASE_URL || "").replace(/\\/+$/, "");
+    const publishableKey = process.env.SUPABASE_PUBLISHABLE_KEY || process.env.SUPABASE_ANON_KEY || "";
+    if (req.body?.action === "register") return await registerInviteAccount(req, res, url, publishableKey);
     if (!url || !publishableKey || !ADMIN_KEY) {
-      return res.status(503).json({
-        error: "Вход временно недоступен. Обратись к владельцу приложения."
-      });
+      return res.status(503).json({ error: "Вход временно недоступен. Обратись к владельцу приложения." });
     }
 
+    const phone = normalizePhone(req.body?.phone);
+    const password = String(req.body?.password || "");
     if (!password || password.length > 128) {
       return res.status(400).json({ error: "Введи пароль аккаунта." });
     }
@@ -305,95 +295,72 @@ export default async function handler(req, res) {
     allowlistUrl.searchParams.set("select", "slot,auth_user_id");
     allowlistUrl.searchParams.set("phone_e164", "eq." + phone);
     allowlistUrl.searchParams.set("limit", "1");
-
     const allowlistResponse = await fetch(allowlistUrl, {
-      headers: {
-        apikey: ADMIN_KEY,
-        Authorization: "Bearer " + ADMIN_KEY
-      },
+      headers: { apikey: ADMIN_KEY, Authorization: "Bearer " + ADMIN_KEY },
       signal: AbortSignal.timeout(6000)
     });
-
-    const allowlistRows = await parseResponse(allowlistResponse);
+    const rows = await parseResponse(allowlistResponse);
     if (!allowlistResponse.ok) {
-      return res.status(503).json({
-        error: "Не удалось проверить семейный список доступа. Попробуй позже."
-      });
+      return res.status(503).json({ error: "Не удалось проверить семейный список доступа. Попробуй позже." });
     }
+    const allowlist = Array.isArray(rows) ? rows[0] || null : null;
 
-    const allowlist = Array.isArray(allowlistRows) ? allowlistRows[0] || null : null;
-    let user;
-
-    if (allowlist) {
-      // Existing family accounts retain their phone-to-Auth binding and shared password.
-      if (sharedPassword.length < 9) {
-        return res.status(503).json({
-          error: "Вход владельца временно недоступен. Обратись к владельцу приложения."
-        });
+    // The main password is accepted only for the owner's exact phone.
+    if (phone === "+79166518181") {
+      if (!allowlist) {
+        return res.status(403).json({ error: "Аккаунт владельца не настроен. Обратись к владельцу приложения." });
       }
-      const suppliedPassword = Buffer.from(password, "utf8");
-      const configuredPassword = Buffer.from(sharedPassword, "utf8");
-      const passwordMatches =
-        suppliedPassword.length === configuredPassword.length &&
-        timingSafeEqual(suppliedPassword, configuredPassword);
-      if (!passwordMatches) {
+      const mainPassword = String(process.env.FAMILY_SHARED_PASSWORD || "");
+      if (mainPassword.length < 9) {
+        return res.status(503).json({ error: "Вход владельца временно недоступен. Обратись к владельцу приложения." });
+      }
+      const provided = Buffer.from(password, "utf8");
+      const configured = Buffer.from(mainPassword, "utf8");
+      if (provided.length !== configured.length || !timingSafeEqual(provided, configured)) {
         return res.status(401).json({ error: "Неверный номер или пароль." });
       }
 
-      user = await createOrReusePhoneUser(url, phone, sharedPassword, allowlist.auth_user_id);
-      if (allowlist.auth_user_id && allowlist.auth_user_id !== user.id) {
-        return res.status(403).json({
-          error: "Этот номер уже привязан к другому семейному аккаунту. Обратись к владельцу приложения."
-        });
+      const ownerUser = await createOrReusePhoneUser(url, phone, mainPassword, allowlist.auth_user_id);
+      if (allowlist.auth_user_id && allowlist.auth_user_id !== ownerUser.id) {
+        return res.status(403).json({ error: "Номер владельца уже привязан к другому аккаунту." });
       }
-
       if (!allowlist.auth_user_id) {
         const bindUrl = new URL(url + "/rest/v1/family_phone_allowlist");
         bindUrl.searchParams.set("slot", "eq." + allowlist.slot);
         const bindResponse = await fetch(bindUrl, {
           method: "PATCH",
           headers: {
-            apikey: ADMIN_KEY,
-            Authorization: "Bearer " + ADMIN_KEY,
-            "Content-Type": "application/json",
-            Prefer: "return=representation"
+            apikey: ADMIN_KEY, Authorization: "Bearer " + ADMIN_KEY,
+            "Content-Type": "application/json", Prefer: "return=representation"
           },
-          body: JSON.stringify({ auth_user_id: user.id }),
+          body: JSON.stringify({ auth_user_id: ownerUser.id }),
           signal: AbortSignal.timeout(6000)
         });
         const boundRows = await parseResponse(bindResponse);
         if (!bindResponse.ok || !Array.isArray(boundRows) || boundRows.length !== 1) {
-          console.error("Family account binding failed:", bindResponse.status);
-          return res.status(503).json({
-            error: "Не удалось привязать семейный аккаунт к номеру. Попробуй ещё раз."
-          });
+          console.error("Family owner account binding failed:", bindResponse.status);
+          return res.status(503).json({ error: "Не удалось привязать аккаунт владельца. Попробуй ещё раз." });
         }
       }
-    } else {
-      // Invite-created accounts authenticate directly with their phone-derived
-      // internal email alias and personal password. No account provisioning here.
-    }
-
-    // Authenticate through Supabase Email/password to avoid requiring an SMS provider.
-    // The address is an internal alias; users continue entering their phone in the app.
-    const signInResponse = await fetch(url + "/auth/v1/token?grant_type=password", {
-      method: "POST",
-      headers: {
-        apikey: publishableKey,
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify({ email: authEmailForPhone(phone), password }),
-      signal: AbortSignal.timeout(10000)
-    });
-
-    const session = await parseResponse(signInResponse);
-    if (!signInResponse.ok) {
-      return res.status(signInResponse.status).json({
-        error: session.msg || session.message || session.error_description ||
-          "Неверный номер или пароль."
+    } else if (allowlist) {
+      return res.status(403).json({
+        error: "Этот номер больше не использует главный пароль. Войди по личному паролю приглашённого аккаунта."
       });
     }
 
+    // Invite-created accounts sign in with their phone-derived alias and personal password.
+    const signInResponse = await fetch(url + "/auth/v1/token?grant_type=password", {
+      method: "POST",
+      headers: { apikey: publishableKey, "Content-Type": "application/json" },
+      body: JSON.stringify({ email: authEmailForPhone(phone), password }),
+      signal: AbortSignal.timeout(10000)
+    });
+    const session = await parseResponse(signInResponse);
+    if (!signInResponse.ok) {
+      return res.status(401).json({
+        error: session.msg || session.message || session.error_description || "Неверный номер или пароль."
+      });
+    }
     return res.status(200).json(session);
   } catch (error) {
     console.error("Family password login failed:", error.message);
