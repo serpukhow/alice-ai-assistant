@@ -1,5 +1,33 @@
 -- Invite-only family membership without a fixed four-phone/four-member cap.
--- Existing allowlist rows remain for legacy owner accounts and their Auth binding.
+-- The legacy allowlist is reduced to the owner's phone; invited members use their own credentials.
+
+-- Keep only the owner's phone in the legacy allowlist.
+-- Normalize common old formats; fail closed if the owner row is missing.
+do $owner_allowlist$
+declare
+  v_owner public.family_phone_allowlist%rowtype;
+begin
+  select *
+    into v_owner
+  from public.family_phone_allowlist
+  where regexp_replace(coalesce(phone_e164, ''), '[^0-9]', '', 'g')
+        in ('79166518181', '89166518181', '9166518181')
+  order by (auth_user_id is not null) desc
+  limit 1
+  for update;
+
+  if not found then
+    raise exception 'Owner phone +79166518181 was not found; migration stopped without deleting legacy entries';
+  end if;
+
+  update public.family_phone_allowlist
+  set phone_e164 = '+79166518181'
+  where slot = v_owner.slot;
+
+  delete from public.family_phone_allowlist
+  where slot <> v_owner.slot or slot is null;
+end;
+$owner_allowlist$;
 
 create or replace function public.family_enforce_single_group()
 returns trigger
