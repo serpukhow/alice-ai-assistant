@@ -275,7 +275,7 @@ class HomoSolver {
   }
 
   async call(sentence, { putStress = true, putYo = true, singleVowel = false } = {}) {
-    if (!(putStress || putYo)) return sentence;
+    if (!(putStress || putYo) || !this.bert) return sentence;
     const items = [], batch = [];
     for (const match of sentence.matchAll(/(?=.*[а-яё])[а-яё+]+/gi)) {
       const word = match[0], lower = word.toLowerCase(), start = match.index, end = start + word.length;
