@@ -132,17 +132,13 @@ async function readSession() {
     }
   };
 
+  // localStorage/sessionStorage are synchronous. Prefer an existing session
+  // immediately instead of blocking startup on an IndexedDB open/transaction.
   try {
     const stored = localStorage.getItem(SESSION_STORAGE_KEY);
     if (stored) addCandidate(JSON.parse(stored), 2);
   } catch {
     // Continue with the other stores.
-  }
-
-  try {
-    addCandidate(await sessionDbRequest("get"), 3);
-  } catch {
-    // IndexedDB may be unavailable in private browsing.
   }
 
   try {
@@ -152,8 +148,33 @@ async function readSession() {
     // sessionStorage may also be blocked.
   }
 
-  candidates.sort((a, b) => a.expiresAt - b.expiresAt || a.priority - b.priority);
-  const value = candidates.length ? candidates[candidates.length - 1].value : null;
+  const selectCandidate = () => {
+    candidates.sort((a, b) => a.expiresAt - b.expiresAt || a.priority - b.priority);
+    return candidates.length ? candidates[candidates.length - 1].value : null;
+  };
+
+  // A normal saved login is already present in localStorage. Only consult
+  // IndexedDB when neither synchronous store has a usable session.
+  let value = selectCandidate();
+  if (!value) {
+    let timer;
+    try {
+      const stored = await new Promise((resolve, reject) => {
+        timer = window.setTimeout(
+          () => reject(new Error("Таймаут чтения сохранённой сессии")),
+          2500
+        );
+        sessionDbRequest("get").then(resolve, reject);
+      });
+      addCandidate(stored, 3);
+    } catch {
+      // A blocked IndexedDB must not leave the app on its startup spinner forever.
+      // The stored database record is not deleted; a later retry can read it.
+    } finally {
+      if (timer) window.clearTimeout(timer);
+    }
+    value = selectCandidate();
+  }
 
   if (value) {
     try { localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(value)); } catch {}
