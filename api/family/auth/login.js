@@ -278,7 +278,7 @@ export default async function handler(req, res) {
   if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
 
   try {
-    const url = String(process.env.SUPABASE_URL || "").replace(/\\/+$/, "");
+    const url = String(process.env.SUPABASE_URL || "").replace(/\/+$/, "");
     const publishableKey = process.env.SUPABASE_PUBLISHABLE_KEY || process.env.SUPABASE_ANON_KEY || "";
     if (req.body?.action === "register") return await registerInviteAccount(req, res, url, publishableKey);
     if (!url || !publishableKey || !ADMIN_KEY) {
