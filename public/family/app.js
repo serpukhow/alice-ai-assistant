@@ -12,6 +12,7 @@ const state = {
 };
 
 const $ = id => document.getElementById(id);
+const MIC_ICON = '<svg viewBox="0 0 96 96" aria-hidden="true"><rect x="34" y="13" width="28" height="48" rx="14"></rect><path d="M22 48v4a26 26 0 0 0 52 0v-4M48 78v8M29 86h38"></path></svg>';
 
 function setMessage(id, text, tone = "error") {
   const node = $(id);
@@ -978,61 +979,13 @@ function labelForAgent(mode) {
 }
 
 let sileroAudioContext=null;
-let sileroPreloadPromise=null;
-function prepareSpeechOutput(){
-  try {
-    const Audio = window.AudioContext || window.webkitAudioContext;
-    if (Audio && (!sileroAudioContext || sileroAudioContext.state === "closed")) {
-      sileroAudioContext = new Audio();
-    }
-    if (sileroAudioContext?.state === "suspended") {
-      void sileroAudioContext.resume().catch(() => {});
-    }
-    if (window.SileroBrowserTTS && !sileroPreloadPromise) {
-      sileroPreloadPromise = window.SileroBrowserTTS.preload().catch(error => {
-        sileroPreloadPromise = null;
-        console.warn("Silero TTS preload failed:", error?.message || "unknown error");
-        return false;
-      });
-    }
-  } catch (error) {
-    console.warn("Audio initialization failed:", error?.message || "unknown error");
-  }
-}
-async function speakAnswer(text){
-  if (!text) return;
-  try {
-    if (!window.SileroBrowserTTS) throw new Error("Движок голоса Silero не загрузился.");
-    if (!sileroAudioContext || sileroAudioContext.state === "closed") {
-      const Audio = window.AudioContext || window.webkitAudioContext;
-      if (!Audio) throw new Error("Браузер не поддерживает воспроизведение голоса.");
-      sileroAudioContext = new Audio();
-    }
-    if (!sileroPreloadPromise) {
-      sileroPreloadPromise = window.SileroBrowserTTS.preload().catch(error => {
-        sileroPreloadPromise = null;
-        throw error;
-      });
-    }
-    const ready = await Promise.race([
-      sileroPreloadPromise,
-      new Promise((_, reject) => window.setTimeout(
-        () => reject(new Error("Загрузка голоса Silero заняла слишком много времени.")), 30000
-      ))
-    ]);
-    if (!ready) throw new Error("Голос Silero пока недоступен. Попробуй ещё раз.");
-    if (sileroAudioContext.state === "suspended") await sileroAudioContext.resume();
-    const voice = $("silero-voice-select")?.value || "ru_aigul";
-    const played = await window.SileroBrowserTTS.speak(text, voice, sileroAudioContext);
-    if (!played) throw new Error("Silero не смог озвучить этот ответ.");
-  } catch (error) {
-    console.error("Silero TTS failed:", error?.message || "unknown error");
-    sileroPreloadPromise = null;
-    $("voice-status-title").textContent = "Не удалось включить голос Айгуль";
-    $("voice-status-text").textContent = error?.message || "Проверь подключение и попробуй ещё раз.";
-  }
-}
-async function setupSileroVoiceSelect(){const s=$("silero-voice-select");if(!s||!window.SileroBrowserTTS)return;try{const voices=await window.SileroBrowserTTS.getVoices(),saved=localStorage.getItem("familyAssistantSileroVoice")||"ru_aigul";s.replaceChildren();for(const [id,name,gender] of voices){const o=document.createElement("option");o.value=id;o.textContent=name+(gender==="female"?" · женский":" · мужской");s.append(o);}s.value=voices.some(v=>v[0]===saved)?saved:"ru_aigul";s.addEventListener("change",()=>{try{localStorage.setItem("familyAssistantSileroVoice",s.value);}catch{}});}catch{s.innerHTML='<option value="ru_aigul">Айгуль</option>';}}
+const VOICE_SAMPLE_TEXT="Здравствуйте! Я ваш семейный помощник. Рад вас слышать. Чем могу помочь?";
+let selectedSileroVoiceName="Айгуль";
+function prepareSpeechOutput(){try{const Audio=window.AudioContext||window.webkitAudioContext;if(Audio&&(!sileroAudioContext||sileroAudioContext.state==="closed"))sileroAudioContext=new Audio();if(sileroAudioContext?.state==="suspended")void sileroAudioContext.resume().catch(()=>{});}catch(error){console.warn("Audio initialization failed:",error?.message||"unknown error");}}
+async function requestVoiceAudio(text,voice,preview=false){let session=await getValidSession();const send=current=>fetch("/api/family/voice-preview",{method:"POST",cache:"no-store",headers:{"Content-Type":"application/json",Authorization:"Bearer "+current.access_token},body:JSON.stringify({text,voice,preview})});let response=await send(session);if(response.status===401){session=await refreshSession(session.refresh_token);response=await send(session);}if(!response.ok){let data={};try{data=await response.json();}catch{}throw new Error(data.error||"Не удалось подготовить голос.");}return response.blob();}
+async function playVoiceBlob(blob){const Audio=window.AudioContext||window.webkitAudioContext;if(!Audio)throw new Error("Браузер не поддерживает воспроизведение звука.");if(!sileroAudioContext||sileroAudioContext.state==="closed")sileroAudioContext=new Audio();if(sileroAudioContext.state==="suspended")await sileroAudioContext.resume();const buffer=await sileroAudioContext.decodeAudioData((await blob.arrayBuffer()).slice(0));const source=sileroAudioContext.createBufferSource();source.buffer=buffer;source.connect(sileroAudioContext.destination);await new Promise((resolve,reject)=>{source.onended=resolve;try{source.start(0);}catch(error){reject(error);}});}
+async function speakAnswer(text){if(!text)return;try{const voice=$("silero-voice-select")?.value||"ru_aigul";const parts=String(text).match(/[^.!?…]+[.!?…]?/g)||[String(text)];for(const part of parts.filter(x=>x.trim()).slice(0,12)){const blob=await requestVoiceAudio(part.trim().slice(0,900),voice,false);await playVoiceBlob(blob);}}catch(error){console.error("Server Silero TTS failed:",error?.message||"unknown error");$("voice-status-title").textContent="Не удалось включить голос "+selectedSileroVoiceName;$("voice-status-text").textContent=error?.message||"Проверь подключение и попробуй ещё раз.";}}
+async function setupSileroVoiceSelect(){const select=$("silero-voice-select"),list=$("voice-preview-list");if(!select||!list)return;try{const response=await fetch("/family/silero/voices.json",{cache:"force-cache"});if(!response.ok)throw new Error("Список голосов недоступен.");const voices=await response.json(),saved=localStorage.getItem("familyAssistantSileroVoice")||"ru_aigul";select.replaceChildren();list.replaceChildren();for(const [id,name,gender] of voices){const option=document.createElement("option");option.value=id;option.textContent=name;select.append(option);const row=document.createElement("div");row.className="voice-preview-row";const choice=document.createElement("label");choice.className="voice-preview-choice";const radio=document.createElement("input");radio.type="radio";radio.name="family-silero-voice";radio.value=id;radio.checked=id===saved;radio.addEventListener("change",()=>{select.value=id;selectedSileroVoiceName=name;try{localStorage.setItem("familyAssistantSileroVoice",id);}catch{}$("voice-selected-label").textContent="Выбран голос: "+name;});const nameNode=document.createElement("span");nameNode.className="voice-preview-name";nameNode.textContent=name;const genderNode=document.createElement("span");genderNode.className="voice-preview-gender";genderNode.textContent=gender==="female"?"Женский":"Мужской";choice.append(radio,nameNode,genderNode);const play=document.createElement("button");play.type="button";play.className="voice-preview-play";play.textContent="▶ Слушать";play.addEventListener("click",async()=>{if(play.disabled)return;prepareSpeechOutput();const label=play.textContent;play.disabled=true;play.textContent="Готовлю…";try{const blob=await requestVoiceAudio(VOICE_SAMPLE_TEXT,id,true);await playVoiceBlob(blob);}catch(error){$("voice-status-title").textContent="Не удалось воспроизвести "+name;$("voice-status-text").textContent=error.message||"Попробуй ещё раз.";}finally{play.disabled=false;play.textContent=label;}});row.append(choice,play);list.append(row);}const selected=voices.find(v=>v[0]===saved)||voices[0];select.value=selected[0];selectedSileroVoiceName=selected[1];$("voice-selected-label").textContent="Выбран голос: "+selected[1];}catch(error){list.innerHTML='<p class="voice-preview-loading">Не удалось загрузить список голосов.</p>';$("voice-status-text").textContent=error.message||"Попробуй обновить страницу.";}}
 void setupSileroVoiceSelect();
 
 async function sendChatMessage(rawMessage) {
@@ -1510,7 +1463,7 @@ async function stopLiveVoice(options = {}) {
   liveVoice.reconnectAttempts = 0;
   $("voice-orb").classList.remove("listening", "speaking");
   $("voice-mic-button").classList.remove("live-active");
-  $("voice-mic-button").textContent = "🎙";
+  $("voice-mic-button").innerHTML = MIC_ICON;
   $("voice-mic-button").setAttribute("aria-label", "Начать голосовой диалог");
   $("voice-stop-button").disabled = true;
   $("voice-stop-button").textContent = "Остановить";
@@ -1544,7 +1497,7 @@ function setConversationMode(mode) {
     }
     if (voiceRecorder?.state === "recording") stopVoiceRecognition();
     $("voice-orb").classList.remove("listening");
-    $("voice-mic-button").textContent = "🎙";
+    $("voice-mic-button").innerHTML = MIC_ICON;
     $("voice-stop-button").disabled = true;
     if ("speechSynthesis" in window) window.speechSynthesis.cancel();
   } else {
@@ -1565,7 +1518,7 @@ function stopVoiceRecognition() {
     voiceStream = null;
   }
   $("voice-orb").classList.remove("listening");
-  $("voice-mic-button").textContent = "🎙";
+  $("voice-mic-button").innerHTML = MIC_ICON;
   $("voice-stop-button").disabled = true;
 }
 
@@ -1606,7 +1559,7 @@ async function startRecordedVoice() {
     voiceRecorder = null;
     voiceChunks = [];
     $("voice-orb").classList.remove("listening");
-    $("voice-mic-button").textContent = "🎙";
+    $("voice-mic-button").innerHTML = MIC_ICON;
     $("voice-stop-button").disabled = true;
     if (!blob.size) {
       $("voice-status-title").textContent = "Запись пустая";
@@ -1637,7 +1590,7 @@ async function startRecordedVoice() {
   };
   voiceRecorder.start();
   $("voice-orb").classList.add("listening");
-  $("voice-mic-button").textContent = "●";
+  $("voice-mic-button").innerHTML = MIC_ICON;
   $("voice-stop-button").disabled = false;
   $("voice-status-title").textContent = "Слушаю…";
   $("voice-status-text").textContent = "Удерживай кнопку, пока говоришь. Отпусти — сообщение отправится.";
@@ -1652,7 +1605,7 @@ function releaseVoiceHold() {
   voiceHoldActive = false;
   voiceMicButton.classList.remove("recording");
   voiceMicButton.setAttribute("aria-pressed", "false");
-  voiceMicButton.textContent = "🎙";
+  voiceMicButton.innerHTML = MIC_ICON;
   voiceMicButton.setAttribute("aria-label", "Удерживай, чтобы говорить");
   if (voiceRecorder?.state === "recording") {
     voiceRecorder.stop();
@@ -1671,7 +1624,7 @@ voiceMicButton.addEventListener("pointerdown", event => {
   voiceMicButton.classList.add("recording");
   voiceMicButton.setAttribute("aria-pressed", "true");
   voiceMicButton.setAttribute("aria-label", "Отпусти, чтобы отправить сообщение");
-  voiceMicButton.textContent = "●";
+  voiceMicButton.innerHTML = MIC_ICON;
   prepareSpeechOutput();
   $("voice-status-title").textContent = "Запрашиваю микрофон…";
   $("voice-status-text").textContent = "Разреши доступ к микрофону, если браузер спросит.";
@@ -1687,7 +1640,7 @@ voiceMicButton.addEventListener("pointerdown", event => {
     voiceRecorder = null;
     voiceChunks = [];
     voiceMicButton.classList.remove("recording");
-    voiceMicButton.textContent = "🎙";
+    voiceMicButton.innerHTML = MIC_ICON;
     voiceMicButton.setAttribute("aria-pressed", "false");
     voiceHoldActive = false;
   }).finally(() => {
