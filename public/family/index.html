@@ -135,15 +135,13 @@
             </div>
           </div>
           <section id="voice-panel" class="voice-panel hidden" aria-live="polite">
-            <div class="voice-orb" id="voice-orb"><span>✦</span></div>
             <h2 id="voice-status-title">Голосовой режим</h2>
-            <p id="voice-status-text">Нажми на микрофон и задай вопрос голосом.</p>
+            <p id="voice-status-text">Нажми и удерживай кнопку, чтобы говорить.</p>
+            <button id="voice-mic-button" class="voice-mic-button" type="button" aria-label="Удерживай, чтобы говорить" aria-pressed="false">🎙</button>
             <div class="mode-control silero-voice-control"><label for="silero-voice-select">Голос ответа</label><select id="silero-voice-select"><option value="ru_aigul">Айгуль</option></select></div>
-            <div class="voice-actions">
-              <button id="voice-mic-button" class="voice-mic-button" type="button" aria-label="Начать голосовой ввод">🎙</button>
-              <button id="voice-stop-button" class="voice-stop-button" type="button" disabled>Остановить</button>
-            </div>
-            <p id="voice-support-note" class="voice-support-note">Пока доступна запись короткого голосового сообщения: речь распознаётся Cloudflare, ответ формирует семейный помощник.</p>
+            <p id="voice-support-note" class="voice-support-note">Речь распознаётся Cloudflare Whisper. Ответ озвучивает локальная модель Silero.</p>
+            <div id="voice-orb" class="voice-orb" hidden></div>
+            <button id="voice-stop-button" class="voice-stop-button" type="button" disabled hidden>Остановить</button>
           </section>
           <div id="chat-messages" class="chat-messages" aria-live="polite">
             <div class="welcome-card" id="welcome-card">
