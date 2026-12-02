@@ -5,13 +5,10 @@
       "maxDuration": 5
     },
     "api/family/config.js": {
-      "maxDuration": 60
+      "maxDuration": 300
     },
     "api/family/*.js": {
       "maxDuration": 30
-    },
-    "api/family/voice-preview.js": {
-      "maxDuration": 300
     }
   }
 }

@@ -3,6 +3,7 @@ import { getProviderStatus } from "../../lib/family/providers.js";
 import { listAgents } from "../../lib/family/agents.js";
 import { getSileroAssetManifest } from "../../scripts/silero-assets.js";
 import { importSileroAsset } from "../../scripts/silero-import.js";
+import { handleSileroPreview } from "../../lib/family/silero-tts.js";
 
 export default async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
@@ -22,6 +23,9 @@ export default async function handler(req, res) {
     const body = req.body && typeof req.body === "object" ? req.body : {};
     if (body.action === "silero-import-asset") {
       return importSileroAsset(req, res);
+    }
+    if (body.action === "silero-preview") {
+      return handleSileroPreview(req, res);
     }
     return res.status(405).json({ error: "Method not allowed" });
   }
