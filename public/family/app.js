@@ -57,12 +57,20 @@ function sessionDbRequest(mode, value) {
           : mode === "put"
             ? store.put(value, "current")
             : store.delete("current");
-        request.onsuccess = () => resolve(request.result);
+        let result;
+        request.onsuccess = () => { result = request.result; };
         request.onerror = () => reject(request.error || new Error("Ошибка хранилища сессии"));
-        transaction.oncomplete = () => db.close();
+        transaction.oncomplete = () => {
+          db.close();
+          resolve(result);
+        };
         transaction.onerror = () => {
           db.close();
           reject(transaction.error || new Error("Не удалось сохранить сессию"));
+        };
+        transaction.onabort = () => {
+          db.close();
+          reject(transaction.error || new Error("Операция сессии отменена"));
         };
       } catch (error) {
         db.close();
@@ -78,65 +86,101 @@ async function saveSession(value) {
     try { localStorage.removeItem(SESSION_STORAGE_KEY); } catch {}
     try { sessionStorage.removeItem(SESSION_STORAGE_KEY); } catch {}
     try { await sessionDbRequest("delete"); } catch {}
-    return;
+    return true;
   }
 
   const serialized = JSON.stringify(value);
+  let persistent = false;
+
   try {
     localStorage.setItem(SESSION_STORAGE_KEY, serialized);
-    try { sessionStorage.removeItem(SESSION_STORAGE_KEY); } catch {}
-    return;
+    persistent = true;
   } catch {
-    // Continue with IndexedDB, which is persistent across browser restarts.
+    // IndexedDB is the second durable storage option.
   }
 
   try {
     await sessionDbRequest("put", value);
-    return;
+    persistent = true;
   } catch {
-    // Last-resort fallback for browsers that block persistent storage.
+    // Keep a temporary copy only when neither durable store is available.
+  }
+
+  if (persistent) {
+    try { sessionStorage.removeItem(SESSION_STORAGE_KEY); } catch {}
+    return true;
   }
 
   try {
     sessionStorage.setItem(SESSION_STORAGE_KEY, serialized);
+    return false;
   } catch {
     throw new Error("Браузер не разрешил сохранить вход. Проверь настройки приватности браузера.");
   }
 }
 
 async function readSession() {
-  let value = null;
-  const storages = [];
-  try { storages.push(localStorage); } catch {}
-  try { storages.push(sessionStorage); } catch {}
-  for (const storage of storages) {
-    try {
-      const stored = storage.getItem(SESSION_STORAGE_KEY);
-      if (!stored) continue;
-      const parsed = JSON.parse(stored);
-      if (parsed?.access_token && parsed?.refresh_token) {
-        value = parsed;
-        break;
-      }
-    } catch {
-      // Try the next available storage.
+  const candidates = [];
+  const addCandidate = (value, priority) => {
+    if (value?.access_token && value?.refresh_token) {
+      candidates.push({
+        value,
+        expiresAt: Number(value.expires_at || 0),
+        priority
+      });
     }
+  };
+
+  try {
+    const stored = localStorage.getItem(SESSION_STORAGE_KEY);
+    if (stored) addCandidate(JSON.parse(stored), 2);
+  } catch {
+    // Continue with the other stores.
   }
 
-  if (!value) {
-    try {
-      const stored = await sessionDbRequest("get");
-      if (stored?.access_token && stored?.refresh_token) value = stored;
-    } catch {
-      // Storage may be disabled by the browser.
-    }
+  try {
+    addCandidate(await sessionDbRequest("get"), 3);
+  } catch {
+    // IndexedDB may be unavailable in private browsing.
   }
+
+  try {
+    const stored = sessionStorage.getItem(SESSION_STORAGE_KEY);
+    if (stored) addCandidate(JSON.parse(stored), 1);
+  } catch {
+    // sessionStorage may also be blocked.
+  }
+
+  candidates.sort((a, b) => a.expiresAt - b.expiresAt || a.priority - b.priority);
+  const value = candidates.length ? candidates[candidates.length - 1].value : null;
 
   if (value) {
     try { localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(value)); } catch {}
   }
   return value;
 }
+
+// Keep tabs on the same origin in sync when a login, refresh, or sign-out happens.
+window.addEventListener("storage", event => {
+  if (event.key !== SESSION_STORAGE_KEY) return;
+
+  if (!event.newValue) {
+    if (state.session) {
+      state.session = null;
+      showAuth();
+    }
+    return;
+  }
+
+  try {
+    const next = JSON.parse(event.newValue);
+    if (!next?.access_token || !next?.refresh_token) return;
+    const currentExpiry = Number(state.session?.expires_at || 0);
+    if (Number(next.expires_at || 0) >= currentExpiry) state.session = next;
+  } catch {
+    // Ignore malformed cross-tab storage events.
+  }
+});
 
 async function loadConfig() {
   const response = await fetch("/api/family/config", { cache: "no-store" });
@@ -199,39 +243,74 @@ function isInvalidRefreshToken(error) {
     /(refresh|token|grant|session|expired|invalid|not found)/.test(details);
 }
 
-async function refreshSession() {
-  if (!state.session?.refresh_token) {
-    const error = new Error("Сохранённая сессия не содержит ключ обновления.");
-    error.sessionInvalid = true;
-    throw error;
-  }
+let refreshInFlight = null;
 
-  const response = await fetch("/api/family/auth/refresh", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ refresh_token: state.session.refresh_token }),
-    cache: "no-store"
+async function refreshSession(expectedRefreshToken = state.session?.refresh_token) {
+  if (refreshInFlight) return refreshInFlight;
+
+  const rotateOrReuseSession = async () => {
+    const stored = await readSession();
+    const candidates = [state.session, stored].filter(session =>
+      session?.access_token && session?.refresh_token
+    );
+    candidates.sort((a, b) =>
+      Number(a.expires_at || 0) - Number(b.expires_at || 0)
+    );
+    const latest = candidates.length ? candidates[candidates.length - 1] : null;
+
+    if (latest?.refresh_token && latest.refresh_token !== expectedRefreshToken &&
+        Number(latest.expires_at || 0) > Math.floor(Date.now() / 1000) + 60) {
+      state.session = latest;
+      return latest;
+    }
+
+    if (!latest?.refresh_token) {
+      const error = new Error("Сохранённая сессия не содержит ключ обновления.");
+      error.sessionInvalid = true;
+      throw error;
+    }
+
+    state.session = latest;
+    const response = await fetch("/api/family/auth/refresh", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ refresh_token: latest.refresh_token }),
+      cache: "no-store"
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const error = new Error(data.error || "Не удалось обновить сохранённый вход.");
+      error.statusCode = response.status;
+      error.authCode = data.code || "";
+      error.sessionInvalid = data.sessionInvalid === true;
+      throw error;
+    }
+
+    const next = sessionFromAuth(data);
+    if (!next) throw new Error("Не удалось обновить сессию.");
+    await saveSession(next);
+    return next;
+  };
+
+  const run = () => {
+    if (navigator.locks?.request) {
+      return navigator.locks.request("family-assistant-session-refresh", rotateOrReuseSession);
+    }
+    return rotateOrReuseSession();
+  };
+
+  refreshInFlight = run().finally(() => {
+    refreshInFlight = null;
   });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    const error = new Error(data.error || "Не удалось обновить сохранённый вход.");
-    error.statusCode = response.status;
-    error.authCode = data.code || "";
-    error.sessionInvalid = data.sessionInvalid === true;
-    throw error;
-  }
-
-  const next = sessionFromAuth(data);
-  if (!next) throw new Error("Не удалось обновить сессию.");
-  await saveSession(next);
-  return next;
+  return refreshInFlight;
 }
 
 async function getValidSession() {
+  if (!state.session) state.session = await readSession();
   if (!state.session) throw new Error("Сначала войди в аккаунт.");
   if (Number(state.session.expires_at || 0) <= Math.floor(Date.now() / 1000) + 60) {
     try {
-      await refreshSession();
+      await refreshSession(state.session.refresh_token);
     } catch (error) {
       if (error.sessionInvalid || isInvalidRefreshToken(error)) {
         // Keep the persisted session as a recovery record until a new login succeeds.
@@ -261,7 +340,7 @@ async function api(path, options = {}) {
 
   if (response.status === 401) {
     try {
-      session = await refreshSession();
+      session = await refreshSession(session.refresh_token);
       response = await send(session);
       data = await response.json().catch(() => ({}));
     } catch (error) {
@@ -430,9 +509,12 @@ $("auth-form").addEventListener("submit", async event => {
       throw new Error("Supabase не вернул сессию. Проверь настройки авторизации.");
     }
 
-    await saveSession(session);
+    const persistentSession = await saveSession(session);
     $("auth-password").value = "";
     await afterLogin();
+    if (!persistentSession) {
+      toast("Вход выполнен, но браузер не сохранил его для следующего запуска.");
+    }
   } catch (error) {
     setMessage("auth-message", error.message || "Не удалось войти в семейный помощник.", "error");
   } finally {
@@ -1801,7 +1883,7 @@ async function signOut() {
   if (liveVoice.active) await stopLiveVoice({ persist: true, quiet: true });
   try {
     if (state.session?.access_token && state.config?.authReady) {
-      await fetch(state.config.supabaseUrl + "/auth/v1/logout", {
+      await fetch(state.config.supabaseUrl + "/auth/v1/logout?scope=local", {
         method: "POST",
         headers: {
           apikey: state.config.supabasePublishableKey,

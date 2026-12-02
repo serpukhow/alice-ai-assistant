@@ -104,9 +104,32 @@ async function updatePhoneUser(url, user, phone, sharedPassword) {
   return payload.user || payload;
 }
 
+function isProvisionedPhoneUser(user, phone) {
+  if (!user?.id) return false;
+  try {
+    return String(user.email || "").toLowerCase() === authEmailForPhone(phone).toLowerCase() &&
+      normalizePhone(user.phone) === phone;
+  } catch {
+    return false;
+  }
+}
+
+function assertExpectedAuthUser(user, expectedAuthUserId) {
+  if (expectedAuthUserId && user?.id !== expectedAuthUserId) {
+    const error = new Error(
+      "Этот номер уже привязан к другому семейному аккаунту. Обратись к владельцу приложения."
+    );
+    error.statusCode = 403;
+    throw error;
+  }
+}
+
 async function createOrReusePhoneUser(url, phone, sharedPassword, expectedAuthUserId) {
   const existing = await adminListUserByPhone(url, phone);
   if (existing?.id) {
+    assertExpectedAuthUser(existing, expectedAuthUserId);
+    if (isProvisionedPhoneUser(existing, phone)) return existing;
+    // One-time migration of a legacy Auth user to the app's internal email alias.
     return updatePhoneUser(url, existing, phone, sharedPassword);
   }
 
@@ -133,6 +156,8 @@ async function createOrReusePhoneUser(url, phone, sharedPassword, expectedAuthUs
     // A concurrent first login may have created the same Auth user.
     const racedUser = await adminListUserByPhone(url, phone);
     if (racedUser?.id) {
+      assertExpectedAuthUser(racedUser, expectedAuthUserId);
+      if (isProvisionedPhoneUser(racedUser, phone)) return racedUser;
       return updatePhoneUser(url, racedUser, phone, sharedPassword);
     }
     const detail = String(created.msg || created.message || created.error_description || created.error || "unknown");
