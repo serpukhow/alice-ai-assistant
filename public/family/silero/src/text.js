@@ -1,3 +1,4 @@
+(() => {
 // Russian text preparation: normalization, Cyrillic detection, and preservation of source stress.
 // Includes sentence splitting for bounded model input.
 "use strict";
@@ -146,3 +147,4 @@ function splitSentences(text, maxLength = 300) {
 }
 
 globalThis.SileroText = { normalizeForSilero, cyrillicRatio, keepSourceStress, splitSentences, numberWords };
+})();

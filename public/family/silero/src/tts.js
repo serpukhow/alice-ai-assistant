@@ -1,3 +1,4 @@
+(() => {
 // Browser Silero v5_cis_base: predictor -> acoustic -> vocoder ONNX graphs.
 // Tokenization and durations mirror PartTTSModelMultiAcc_v3 and the original forward method.
 "use strict";
@@ -75,3 +76,4 @@ class SileroTTS {
 }
 
 globalThis.SileroTTSLib = { SileroTTS };
+})();

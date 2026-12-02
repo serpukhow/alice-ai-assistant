@@ -1,3 +1,4 @@
+(() => {
 // Contextual Russian number expansion: inflect cardinal and ordinal numbers.
 // Rules cover years, dates, suffixes, Roman numerals, percentages, and time.
 // Case and gender use neighboring prepositions and noun endings, without a morphological dictionary.
@@ -497,3 +498,4 @@ function applyNumberRules(text) {
 }
 
 globalThis.SileroNumbers = { cardinal, ordinal, applyNumberRules, cardinalRule, countClass };
+})();

@@ -1,3 +1,4 @@
+(() => {
 // Browser port of Silero Stress 1.5 (MIT, snakers4/silero-stress): accentor and homograph solver.
 // Includes its BERT tokenizer and line-by-line stress wrapper.
 // Defaults: stress words, resolve homographs, restore contextual yo, and skip monosyllabic stress.
@@ -366,3 +367,4 @@ function readWeights(meta, buffer) {
 }
 
 globalThis.SileroStressLib = { SileroStress, readWeights, UNSTRESSED_WORDS };
+})();
