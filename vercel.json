@@ -9,6 +9,9 @@
     },
     "api/family/*.js": {
       "maxDuration": 30
+    },
+    "api/family/voice-preview.js": {
+      "maxDuration": 300
     }
   }
 }
