@@ -305,25 +305,37 @@ export default async function handler(req, res) {
     }
     const allowlist = Array.isArray(rows) ? rows[0] || null : null;
 
-    // The main password is accepted only for the owner's exact phone.
+    // The owner phone is the only account allowed to use the main credential.
+    // Once bound, Supabase Auth verifies its password against its protected hash.
     if (phone === "+79166518181") {
       if (!allowlist) {
         return res.status(403).json({ error: "Аккаунт владельца не настроен. Обратись к владельцу приложения." });
       }
-      const mainPassword = String(process.env.FAMILY_SHARED_PASSWORD || "");
-      if (mainPassword.length < 9) {
-        return res.status(503).json({ error: "Вход владельца временно недоступен. Обратись к владельцу приложения." });
-      }
-      const provided = Buffer.from(password, "utf8");
-      const configured = Buffer.from(mainPassword, "utf8");
-      if (provided.length !== configured.length || !timingSafeEqual(provided, configured)) {
-        return res.status(401).json({ error: "Неверный номер или пароль." });
+
+      let ownerUser = null;
+      if (allowlist.auth_user_id) {
+        ownerUser = await adminListUserByPhone(url, phone);
+        if (!ownerUser || ownerUser.id !== allowlist.auth_user_id) {
+          return res.status(403).json({ error: "Номер владельца уже привязан к другому аккаунту." });
+        }
       }
 
-      const ownerUser = await createOrReusePhoneUser(url, phone, mainPassword, allowlist.auth_user_id);
-      if (allowlist.auth_user_id && allowlist.auth_user_id !== ownerUser.id) {
-        return res.status(403).json({ error: "Номер владельца уже привязан к другому аккаунту." });
+      // Provision/migrate the owner's Auth account only when the stored Auth
+      // account is not yet ready. This is the one-time bootstrap credential.
+      if (!ownerUser || !isProvisionedPhoneUser(ownerUser, phone)) {
+        const bootstrapPassword = String(process.env.FAMILY_SHARED_PASSWORD || "");
+        const provided = Buffer.from(password, "utf8");
+        const configured = Buffer.from(bootstrapPassword, "utf8");
+        if (bootstrapPassword.length < 9 ||
+            provided.length !== configured.length ||
+            !timingSafeEqual(provided, configured)) {
+          return res.status(401).json({ error: "Неверный номер или пароль." });
+        }
+        ownerUser = await createOrReusePhoneUser(
+          url, phone, bootstrapPassword, allowlist.auth_user_id
+        );
       }
+
       if (!allowlist.auth_user_id) {
         const bindUrl = new URL(url + "/rest/v1/family_phone_allowlist");
         bindUrl.searchParams.set("slot", "eq." + allowlist.slot);
