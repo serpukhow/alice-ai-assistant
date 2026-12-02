@@ -206,12 +206,6 @@ async function registerInviteAccount(req, res, url, publishableKey) {
     return res.status(400).json({ error: "Код приглашения недействителен, уже использован или истёк." });
   }
 
-  if (await adminListUserByPhone(url, phone)) {
-    return res.status(409).json({
-      error: "Аккаунт с этим номером уже существует. Войди с номером и своим паролем."
-    });
-  }
-
   const createResponse = await fetch(url + "/auth/v1/admin/users", {
     method: "POST",
     headers: {
@@ -376,19 +370,8 @@ export default async function handler(req, res) {
         }
       }
     } else {
-      // Invite-created members have their own password. Never provision or reset an
-      // account during ordinary login: registration requires a valid family invite.
-      user = await adminListUserByPhone(url, phone);
-      if (!user?.id) {
-        return res.status(401).json({
-          error: "Аккаунт не найден. Если тебя пригласили в семью, создай аккаунт по коду приглашения."
-        });
-      }
-      if (!isProvisionedPhoneUser(user, phone)) {
-        return res.status(403).json({
-          error: "Этот номер уже занят другим аккаунтом. Обратись к владельцу приложения."
-        });
-      }
+      // Invite-created accounts authenticate directly with their phone-derived
+      // internal email alias and personal password. No account provisioning here.
     }
 
     // Authenticate through Supabase Email/password to avoid requiring an SMS provider.
