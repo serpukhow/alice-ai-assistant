@@ -182,28 +182,15 @@ export default async function handler(req, res) {
       process.env.SUPABASE_ANON_KEY ||
       "";
     const sharedPassword = String(process.env.FAMILY_SHARED_PASSWORD || "");
-    const phone = normalizePhone(req.body?.phone);
-    const password = String(req.body?.password || "");
 
-    if (!url || !publishableKey || !ADMIN_KEY || sharedPassword.length < 9) {
+    if (!url || !publishableKey || !ADMIN_KEY) {
       return res.status(503).json({
         error: "Вход временно недоступен. Обратись к владельцу приложения."
       });
     }
 
     if (!password || password.length > 128) {
-      return res.status(400).json({ error: "Введи общий пароль семьи." });
-    }
-
-    // Reject a wrong shared password before creating or binding a Supabase user.
-    const suppliedPassword = Buffer.from(password, "utf8");
-    const configuredPassword = Buffer.from(sharedPassword, "utf8");
-    const passwordMatches =
-      suppliedPassword.length === configuredPassword.length &&
-      timingSafeEqual(suppliedPassword, configuredPassword);
-
-    if (!passwordMatches) {
-      return res.status(401).json({ error: "Неверный номер или пароль." });
+      return res.status(400).json({ error: "Введи пароль аккаунта." });
     }
 
     const allowlistUrl = new URL(url + "/rest/v1/family_phone_allowlist");
@@ -226,43 +213,66 @@ export default async function handler(req, res) {
       });
     }
 
-    if (!Array.isArray(allowlistRows) || allowlistRows.length !== 1) {
-      return res.status(403).json({
-        error: "Этот номер не включён в список разрешённых номеров семьи."
-      });
-    }
+    const allowlist = Array.isArray(allowlistRows) ? allowlistRows[0] || null : null;
+    let user;
 
-    const allowlist = allowlistRows[0];
-    const user = await createOrReusePhoneUser(url, phone, sharedPassword, allowlist.auth_user_id);
-    const authUserId = user.id;
-
-    if (allowlist.auth_user_id && allowlist.auth_user_id !== authUserId) {
-      return res.status(403).json({
-        error: "Этот номер уже привязан к другому семейному аккаунту. Обратись к владельцу приложения."
-      });
-    }
-
-    if (!allowlist.auth_user_id) {
-      const bindUrl = new URL(url + "/rest/v1/family_phone_allowlist");
-      bindUrl.searchParams.set("slot", "eq." + allowlist.slot);
-
-      const bindResponse = await fetch(bindUrl, {
-        method: "PATCH",
-        headers: {
-          apikey: ADMIN_KEY,
-          Authorization: "Bearer " + ADMIN_KEY,
-          "Content-Type": "application/json",
-          Prefer: "return=representation"
-        },
-        body: JSON.stringify({ auth_user_id: authUserId }),
-        signal: AbortSignal.timeout(6000)
-      });
-
-      const boundRows = await parseResponse(bindResponse);
-      if (!bindResponse.ok || !Array.isArray(boundRows) || boundRows.length !== 1) {
-        console.error("Family account binding failed:", bindResponse.status);
+    if (allowlist) {
+      // Existing family accounts retain their phone-to-Auth binding and shared password.
+      if (sharedPassword.length < 9) {
         return res.status(503).json({
-          error: "Не удалось привязать семейный аккаунт к номеру. Попробуй ещё раз."
+          error: "Вход владельца временно недоступен. Обратись к владельцу приложения."
+        });
+      }
+      const suppliedPassword = Buffer.from(password, "utf8");
+      const configuredPassword = Buffer.from(sharedPassword, "utf8");
+      const passwordMatches =
+        suppliedPassword.length === configuredPassword.length &&
+        timingSafeEqual(suppliedPassword, configuredPassword);
+      if (!passwordMatches) {
+        return res.status(401).json({ error: "Неверный номер или пароль." });
+      }
+
+      user = await createOrReusePhoneUser(url, phone, sharedPassword, allowlist.auth_user_id);
+      if (allowlist.auth_user_id && allowlist.auth_user_id !== user.id) {
+        return res.status(403).json({
+          error: "Этот номер уже привязан к другому семейному аккаунту. Обратись к владельцу приложения."
+        });
+      }
+
+      if (!allowlist.auth_user_id) {
+        const bindUrl = new URL(url + "/rest/v1/family_phone_allowlist");
+        bindUrl.searchParams.set("slot", "eq." + allowlist.slot);
+        const bindResponse = await fetch(bindUrl, {
+          method: "PATCH",
+          headers: {
+            apikey: ADMIN_KEY,
+            Authorization: "Bearer " + ADMIN_KEY,
+            "Content-Type": "application/json",
+            Prefer: "return=representation"
+          },
+          body: JSON.stringify({ auth_user_id: user.id }),
+          signal: AbortSignal.timeout(6000)
+        });
+        const boundRows = await parseResponse(bindResponse);
+        if (!bindResponse.ok || !Array.isArray(boundRows) || boundRows.length !== 1) {
+          console.error("Family account binding failed:", bindResponse.status);
+          return res.status(503).json({
+            error: "Не удалось привязать семейный аккаунт к номеру. Попробуй ещё раз."
+          });
+        }
+      }
+    } else {
+      // Invite-created members have their own password. Never provision or reset an
+      // account during ordinary login: registration requires a valid family invite.
+      user = await adminListUserByPhone(url, phone);
+      if (!user?.id) {
+        return res.status(401).json({
+          error: "Аккаунт не найден. Если тебя пригласили в семью, создай аккаунт по коду приглашения."
+        });
+      }
+      if (!isProvisionedPhoneUser(user, phone)) {
+        return res.status(403).json({
+          error: "Этот номер уже занят другим аккаунтом. Обратись к владельцу приложения."
         });
       }
     }

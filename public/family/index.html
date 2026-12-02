@@ -34,11 +34,27 @@
         <form id="auth-form" class="stack">
           <label for="auth-phone">Номер телефона</label>
           <input id="auth-phone" type="tel" inputmode="tel" autocomplete="tel" required placeholder="+7 900 000-00-00">
-          <label for="auth-password">Общий пароль семьи</label>
-          <input id="auth-password" type="password" autocomplete="current-password" minlength="9" maxlength="128" required placeholder="Введи общий пароль">
+          <label for="auth-password">Пароль</label>
+          <input id="auth-password" type="password" autocomplete="current-password" minlength="9" maxlength="128" required placeholder="Пароль аккаунта">
           <button class="primary-btn" id="auth-submit" type="submit">Войти</button>
         </form>
         <p id="auth-message" class="form-message" aria-live="polite"></p>
+        <details class="auth-register-details">
+          <summary>Я приглашён — создать аккаунт</summary>
+          <p class="muted">Введи код от владельца семьи и придумай свой пароль. После регистрации вход будет по твоему номеру и паролю.</p>
+          <form id="invite-register-form" class="stack">
+            <label for="invite-register-phone">Номер телефона</label>
+            <input id="invite-register-phone" type="tel" inputmode="tel" autocomplete="tel" required placeholder="+7 900 000-00-00">
+            <label for="invite-register-display-name">Как к тебе обращаться</label>
+            <input id="invite-register-display-name" required maxlength="60" autocomplete="name" placeholder="Твоё имя">
+            <label for="invite-register-code">Код приглашения</label>
+            <input id="invite-register-code" required maxlength="20" autocapitalize="characters" placeholder="Код от владельца">
+            <label for="invite-register-password">Придумай пароль (не менее 9 символов)</label>
+            <input id="invite-register-password" type="password" autocomplete="new-password" minlength="9" maxlength="128" required placeholder="Личный пароль">
+            <button class="secondary-btn" id="invite-register-submit" type="submit">Создать аккаунт и войти</button>
+          </form>
+          <p id="invite-register-message" class="form-message" aria-live="polite"></p>
+        </details>
       </div>
     </section>
 
@@ -196,11 +212,10 @@
           <div class="family-panel">
             <div class="panel-heading"><h3>Участники</h3><span class="muted" id="member-count"></span></div>
             <div id="member-list" class="member-list"></div>
-            <p id="family-limit-note" class="muted hidden">В семье уже четыре участника — лимит достигнут. Новые приглашения больше не создаются.</p>
           </div>
           <div class="family-panel owner-tools" id="invite-panel">
             <div class="panel-heading"><h3>Пригласить участника</h3></div>
-            <p class="muted">Создай одноразовый код. Он действует 7 дней.</p>
+            <p class="muted">Создай одноразовый код приглашения. Он действует 7 дней и используется один раз.</p>
             <button id="create-invite" class="secondary-btn" type="button">Создать приглашение</button>
             <div id="invite-result" class="invite-result hidden"></div>
           </div>
