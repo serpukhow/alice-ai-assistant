@@ -999,8 +999,6 @@ function prepareSpeechOutput(){
     console.warn("Audio initialization failed:", error?.message || "unknown error");
   }
 }
-function splitSpeechText(value,maxLength=180){let r=String(value||"").replace(/\s+/g," ").trim(),a=[];while(r.length>maxLength){let c=Math.max(r.lastIndexOf(". ",maxLength),r.lastIndexOf("! ",maxLength),r.lastIndexOf("? ",maxLength),r.lastIndexOf("; ",maxLength));if(c<maxLength*.55)c=r.lastIndexOf(" ",maxLength);if(c<1)c=maxLength;a.push(r.slice(0,c+1).trim());r=r.slice(c+1).trim();}if(r)a.push(r);return a;}
-function speakAnswerWithSystemVoice(text){if(!("speechSynthesis"in window)||!text)return;const s=window.speechSynthesis;s.cancel();const chunks=splitSpeechText(text);let i=0;const next=()=>{if(i>=chunks.length)return;const u=new SpeechSynthesisUtterance(chunks[i++]);u.lang="ru-RU";u.rate=1;u.onend=()=>{if(i<chunks.length)next();};u.onerror=e=>{if(e.error&&!["canceled","interrupted"].includes(e.error))console.warn("Browser speech synthesis failed:",e.error);};s.speak(u);};s.resume();next();}
 async function speakAnswer(text){
   if (!text) return;
   try {
@@ -1551,12 +1549,8 @@ function setConversationMode(mode) {
     if ("speechSynthesis" in window) window.speechSynthesis.cancel();
   } else {
     $("voice-status-title").textContent = "Голосовой режим";
-    $("voice-status-text").textContent = state.config?.liveVoiceReady
-      ? "Нажми на микрофон и говори свободно — можно перебивать помощника."
-      : "Пока доступна отправка отдельной голосовой записи. Ответ будет озвучен выбранным голосом Silero.";
-    $("voice-support-note").textContent = state.config?.liveVoiceReady
-      ? "Аудио передаётся Google Gemini. Перед началом появится предупреждение о приватности."
-      : "Cloudflare Whisper распознаёт речь. Ответ озвучивается голосом Silero прямо на устройстве; если он недоступен, включится голос браузера.";
+    $("voice-status-text").textContent = "Нажми и удерживай большую кнопку, говори, затем отпусти — текст отправится помощнику.";
+    $("voice-support-note").textContent = "Речь распознаётся Cloudflare Whisper. Ответ озвучивает локальная модель Silero — системный голос iPhone не используется.";
   }
 }
 
