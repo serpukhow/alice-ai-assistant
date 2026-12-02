@@ -493,10 +493,10 @@ $("invite-register-form").addEventListener("submit", async event => {
     const code = $("invite-register-code").value.trim().toUpperCase();
     const displayName = $("invite-register-display-name").value.trim();
 
-    const response = await fetch("/api/family/auth/register", {
+    const response = await fetch("/api/family/auth/login", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ phone, password, code, displayName }),
+      body: JSON.stringify({ action: "register", phone, password, code, displayName }),
       cache: "no-store"
     });
     const data = await response.json().catch(() => ({}));

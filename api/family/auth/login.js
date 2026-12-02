@@ -1,4 +1,4 @@
-import { timingSafeEqual } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 
 const ADMIN_KEY =
   process.env.SUPABASE_SECRET_KEY ||
@@ -168,6 +168,117 @@ async function createOrReusePhoneUser(url, phone, sharedPassword, expectedAuthUs
   return user;
 }
 
+async function registerInviteAccount(req, res, url, publishableKey) {
+  if (!url || !publishableKey || !ADMIN_KEY) {
+    return res.status(503).json({ error: "Регистрация временно недоступна." });
+  }
+
+  const phone = normalizePhone(req.body?.phone);
+  const password = String(req.body?.password || "");
+  const code = String(req.body?.code || "").trim().toUpperCase();
+  const displayName = String(req.body?.displayName || "").trim().slice(0, 60);
+  if (password.length < 9 || password.length > 128) {
+    return res.status(400).json({ error: "Пароль должен содержать от 9 до 128 символов." });
+  }
+  if (!/^[A-Z0-9]{8,20}$/.test(code) || !displayName) {
+    return res.status(400).json({ error: "Укажи действующий код приглашения и своё имя." });
+  }
+
+  const codeHash = createHash("sha256").update(code, "utf8").digest("hex");
+  const inviteUrl = new URL(url + "/rest/v1/family_invites");
+  inviteUrl.searchParams.set("select", "id,expires_at,used_count,max_uses");
+  inviteUrl.searchParams.set("code_hash", "eq." + codeHash);
+  inviteUrl.searchParams.set("expires_at", "gt." + new Date().toISOString());
+  inviteUrl.searchParams.set("limit", "1");
+  const inviteResponse = await fetch(inviteUrl, {
+    headers: {
+      apikey: ADMIN_KEY,
+      Authorization: "Bearer " + ADMIN_KEY
+    },
+    signal: AbortSignal.timeout(6000)
+  });
+  const inviteRows = await parseResponse(inviteResponse);
+  if (!inviteResponse.ok) {
+    return res.status(503).json({ error: "Не удалось проверить приглашение. Попробуй позже." });
+  }
+  const invite = Array.isArray(inviteRows) ? inviteRows[0] : null;
+  if (!invite || Number(invite.used_count) >= Number(invite.max_uses)) {
+    return res.status(400).json({ error: "Код приглашения недействителен, уже использован или истёк." });
+  }
+
+  if (await adminListUserByPhone(url, phone)) {
+    return res.status(409).json({
+      error: "Аккаунт с этим номером уже существует. Войди с номером и своим паролем."
+    });
+  }
+
+  const createResponse = await fetch(url + "/auth/v1/admin/users", {
+    method: "POST",
+    headers: {
+      apikey: ADMIN_KEY,
+      Authorization: "Bearer " + ADMIN_KEY,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({
+      email: authEmailForPhone(phone),
+      email_confirm: true,
+      phone,
+      phone_confirm: true,
+      password
+    }),
+    signal: AbortSignal.timeout(10000)
+  });
+  const created = await parseResponse(createResponse);
+  const user = created.user || created;
+  if (!createResponse.ok || !user?.id) {
+    return res.status(409).json({
+      error: "Не удалось создать аккаунт с этим номером. Возможно, он уже зарегистрирован."
+    });
+  }
+
+  const signInResponse = await fetch(url + "/auth/v1/token?grant_type=password", {
+    method: "POST",
+    headers: {
+      apikey: publishableKey,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({ email: authEmailForPhone(phone), password }),
+    signal: AbortSignal.timeout(10000)
+  });
+  const session = await parseResponse(signInResponse);
+  if (!signInResponse.ok || !session.access_token) {
+    console.error("Family invite registration sign-in failed:", signInResponse.status);
+    return res.status(503).json({
+      error: "Аккаунт создан, но вход не завершён. Попробуй войти по номеру и паролю."
+    });
+  }
+
+  const joinResponse = await fetch(url + "/rest/v1/rpc/join_family", {
+    method: "POST",
+    headers: {
+      apikey: publishableKey,
+      Authorization: "Bearer " + session.access_token,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({
+      p_code: code,
+      p_display_name: displayName
+    }),
+    signal: AbortSignal.timeout(10000)
+  });
+  if (!joinResponse.ok) {
+    console.warn("Family invite registration created account but join did not complete:", joinResponse.status);
+    return res.status(200).json({
+      ...session,
+      familyJoined: false,
+      registrationNotice:
+        "Аккаунт создан, но приглашение не применилось. Введи код ещё раз в разделе «Подключим семью» или попроси владельца создать новый."
+    });
+  }
+
+  return res.status(200).json({ ...session, familyJoined: true });
+}
+
 export default async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
 
@@ -181,6 +292,9 @@ export default async function handler(req, res) {
       process.env.SUPABASE_PUBLISHABLE_KEY ||
       process.env.SUPABASE_ANON_KEY ||
       "";
+    if (req.body?.action === "register") {
+      return await registerInviteAccount(req, res, url, publishableKey);
+    }
     const sharedPassword = String(process.env.FAMILY_SHARED_PASSWORD || "");
 
     if (!url || !publishableKey || !ADMIN_KEY) {
